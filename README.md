@@ -33,7 +33,7 @@ air-darwin ── second operator Mac (same tooling, holds the `mark` SOPS key)
 - OCI A1 and E2.1.Micro instances are disposable worker capacity in India and Europe.
 - `nuc7i3` and `rpi` are on-premises workers; `pro-darwin` and `air-darwin` are managed separately with nix-darwin.
 - Cluster networking and management traffic use Tailscale. Traefik and Cloudflare Tunnel provide application ingress.
-- OpenTofu state is stored in the Garage S3-compatible service at `s145`, not in OCI Object Storage or a local state file.
+- OpenTofu state is stored in a private Cloudflare R2 bucket (`tofu-backend`) with native locking; it is not in OCI Object Storage, Garage, or a local file.
 
 See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full host and service topology.
 
