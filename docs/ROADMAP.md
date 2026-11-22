@@ -1,0 +1,40 @@
+# Roadmap
+
+What we intend to do, in rough priority order. One `##` per initiative with a status line: `idea`, `active`, `done`, `dropped`. The plan for an initiative lives here as a checklist; when it finishes, the section shrinks to status, date and pointers into `JOURNAL.md` / `DECISIONS.md`. Current state of the system is **not** described here — that is `AGENTS.md`.
+
+## Restore k3s storage health on s145
+Status: **idea** — observed 2026-11-19, no plan yet.
+Garage has two dead layout nodes and Immich's data is missing on the 500 GB data disk; the workload replicas were scaled down during the IPv6 work (`~/k3s-backup/replicas-before-scaledown.txt` on pro-darwin). Needs a decision on whether Garage stays at all now that OpenTofu state no longer depends on it.
+- [ ] Inventory what is on the data disk and what each PVC expects
+- [ ] Decide Garage's future (keep for app storage, or remove `k8s/garage` and its Flux registration)
+- [ ] Restore or re-create Immich data, then scale replicas back up
+
+## Decide the Frankfurt inbound Tailscale rule
+Status: **idea**.
+The IPv6 pass-2 apply removed a console-added security-list rule ("Tailsclae") that allowed inbound UDP 41641 from anywhere on the EU VCN. Direct connections still work via hole punching, but if `oracle-eu-arm1` (builder, nix-serve) should be directly reachable without it, add it to `IaC/vcn.tf` as a variable rather than recreating the drift.
+
+## Re-enable automatic NixOS CI triggers
+Status: **idea**.
+`nixos-ci.yml` and `nixos-reconcile.yml` are `workflow_dispatch`-only and `docs/CICD.md` still describes PR/push/schedule triggers. Either restore the triggers or rewrite `docs/CICD.md` to match.
+
+## Revisit IPv6 as the Tailscale underlay
+Status: **idea** — blocked on the Jio ↔ OCI IPv6 path.
+`tailscale_ipv6_underlay` in `IaC/variables.tf` is `false` because that path silently drops full-size WireGuard packets (see `JOURNAL.md` 2026-11-19). If the ISP path changes, test with `tailscale ping --size 1300` from a Jio connection before flipping it.
+
+## OCI Network Load Balancer + Gateway API
+Status: **idea** — plan written 2026-08-14 in `anywhere/docs/GATEWAY-NLB-PLAN.md`, predates the s145 control-plane migration; re-verify topology before acting.
+
+## Read-only Kubernetes MCP viewer
+Status: **idea** — design draft in `anywhere/docs/MCP-VIEWER-PLAN.md` (2026-08-14), not approval to create credentials. A read-only `kubernetes-mcp-server` already runs on pro-darwin; decide whether the in-cluster variant is still wanted.
+
+## OpenWrt bridge mode to remove double NAT at home
+Status: **idea** — plan in `anywhere/docs/OPENWRT-BRIDGE-PLAN.md` (2026-10-06). Note the live router is the jidu6101 (JioRouter AX6000, OpenWrt 25.12), not the jidu6811 the plan names.
+
+## Dual-stack OCI VCNs
+Status: **done** 2026-11-20. Journal 2026-11-19 and 2026-11-20; decision 2026-11-19 (IPv6 in place) and 2026-11-19 (Tailscale stays on IPv4).
+
+## OpenTofu state off the home cluster
+Status: **done** 2026-11-20. Journal 2026-11-20; decision 2026-11-20 (Cloudflare R2).
+
+## Single agent rulebook
+Status: **done** 2026-11-22. Journal 2026-11-22; decision 2026-11-22.

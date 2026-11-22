@@ -1,0 +1,38 @@
+# Journal
+
+Append-only log of what actually happened: rollouts, incidents, migrations. Dated entries, newest at the bottom, each with a timeline, root cause where relevant, the fix and how it was verified. Earlier history lives in `git log` and the historical runbooks in `anywhere/docs/` (`K3S-S145-MIGRATION.md`, `RPI4-KEXEC-FIX.md`, `ORACLE-IN-MICRO-NIXOS.md`).
+
+## 2026-11-19: Mumbai VCN made dual-stack; SSH over the tailnet lost and recovered
+
+**What.** Enabled IPv6 on the `beijns` (ap-mumbai-1) VCN in place, following the Oracle docs and the provider source (commit `74988d5`). Garage on s145 was down, so OpenTofu ran against a local copy of the last Garage state via a temporary `backend_override.tf`.
+
+**Timeline.**
+- Pass 1 apply: VCN got `2603:c021:400e:1e00::/56`; the security list part of the same apply aborted with "Provider produced inconsistent final plan" because the prefix became known mid-apply. Harmless; nothing destroyed.
+- Pass 2 apply: subnet /64, `::/0` route, IPv6 security rules, three `oci_core_ipv6` objects. All three hosts picked up addresses by DHCPv6 within minutes.
+- Within minutes SSH to all three hosts hung; `tailscale ping` still answered, now via the hosts' new IPv6 addresses. The ARM host's first check (before its lease arrived) looked like a missing address, which was a red herring.
+- Diagnosis from pro-darwin: `tailscale ping --tsmp` fine, `--size 1200` fine over IPv6, `--size 1300` no reply, `--size 1400` answered only after Tailscale fell back to IPv4. s145 (also on Jio) was on the same IPv6 path, so no jump host existed.
+- Fix applied from OpenTofu (the only thing still reachable): IPv6 egress split so UDP from port 41641 is not allowed (`tailscale_ipv6_underlay = false`). After the tracked UDP flows timed out, Tailscale returned to IPv4 direct and SSH worked on all three hosts. IPv6 egress from the hosts verified with `curl -6 https://ifconfig.co`.
+
+**Root cause.** Path MTU black hole on the Jio ↔ OCI Mumbai IPv6 path for packets around 1300–1360 bytes, which is exactly WireGuard's size with Tailscale's 1280-byte tunnel MTU. Packet Too Big messages do not arrive at either end.
+
+**Also.** Pass 1 removed a console-added SSH rule for `103.141.57.36/32` that was not in the tfvars.
+
+## 2026-11-20: Frankfurt VCN made dual-stack without incident
+
+**What.** Same change on `beijnseu` (eu-frankfurt-1), prefix `2603:c020:802d:a600::/56`. Pass 1 was run targeted (`TARGET=oci_core_vcn.vcn`, new Makefile option) so no "inconsistent final plan". Pass 2 included the Tailscale egress exclusion from the start.
+
+**Verification.** SSH stayed up throughout. `micro1` had its address immediately; `micro2` and `arm1` after `nmcli device reapply`; `arm1`'s default route arrived with the next router advertisement. All three reach the IPv6 internet; Tailscale stayed on IPv4 direct.
+
+**Also.** Pass 2 removed a console-added inbound UDP 41641 rule ("Tailsclae") from the EU security list; whether to add it back is on the roadmap.
+
+## 2026-11-20: OpenTofu state moved from Garage to Cloudflare R2
+
+**What.** R2 enabled on the Cloudflare account (dashboard checkout), bucket `tofu-backend` created with the `cf` CLI, a user API token scoped to that bucket, credentials written into both sops env files without ever being printed, `IaC/backend.tf` rewritten, both local state copies migrated with `tofu init -migrate-state` (commit `3f0226d`). Account budget alert lowered from USD 10 to USD 1 with the account email added.
+
+**Hiccups.** `cf cli search` output was unusable on `cf` 0.15.0, so commands were found via `--help`. The account-level token endpoint was unauthorized for the OAuth login; a user-level token worked. The first migration attempts failed five times with `remote error: tls: handshake failure`, then succeeded on retry, once with and once without `GODEBUG=tlsmlkem=0,tls13kyber=0`; cause not pinned down, treated as transient.
+
+**Verification.** `tofu state list` shows 17 resources per env from R2; a Frankfurt `plan` acquired and released the lock and reported no changes. Local pre-migration copies kept, gitignored, as a fallback.
+
+## 2026-11-22: Agent instruction files consolidated; history files created
+
+**What.** `AGENTS.md` rewritten as the single rulebook (commit `9b2819a`); `CLAUDE.md` reduced to the import plus Claude-Code notes; Copilot instructions reduced to a pointer; pro-darwin host rules cut from 271 to 81 lines without dropping a rule; README backend line fixed. Then `docs/ROADMAP.md`, `docs/DECISIONS.md` and this file were created and seeded from the week's work, and a record-keeping rule was added to `AGENTS.md`.

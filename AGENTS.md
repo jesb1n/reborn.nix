@@ -9,6 +9,7 @@ Primary rulebook for any agent in this repo. `CLAUDE.md` adds Claude-Code-only n
 - Never print or commit decrypted secrets, age private keys (`AGE-SECRET-KEY-…`), `*.tfstate*`, `*.tfplan`, `IaC/.terraform/`, `anywhere/result`. Encrypted SOPS files and `age1…` public recipients are fine to track.
 - `git add` new Nix files before any eval, build or deploy — flakes ignore untracked files.
 - Follow each tool's upstream conventions (OpenTofu, Nix, k8s, Helm); prefer official charts over raw manifests.
+- **Keep the record.** Before non-trivial work read `docs/ROADMAP.md`. When you finish work that changes infrastructure, picks an approach, or resolves an incident, append a dated entry to `docs/JOURNAL.md` (what happened, how it was verified), add one to `docs/DECISIONS.md` if an approach was chosen over alternatives, and update the matching `docs/ROADMAP.md` status — in the same commit as the change. Those three files hold history and intent; this file holds only current state. Never edit old journal or decision entries; supersede them.
 
 ## Layout
 
@@ -17,7 +18,8 @@ Primary rulebook for any agent in this repo. `CLAUDE.md` adds Claude-Code-only n
 | `IaC/` | OpenTofu for OCI (VCN, subnets, instances). Envs: `beijns` = Mumbai, `beijnseu` = Frankfurt |
 | `anywhere/` | Standalone Nix flake: NixOS fleet (deploy-rs), two nix-darwin Macs, Flux GitOps for k3s. **Run Nix commands from here** |
 | `anywhere/k8s/<app>/` + `anywhere/clusters/s145/<app>.yaml` | App manifests and their Flux registration |
-| `docs/`, `anywhere/docs/` | Setup/architecture docs; runbooks and plans. `docs/CICD.md` is stale about NixOS workflow triggers |
+| `docs/ROADMAP.md`, `docs/DECISIONS.md`, `docs/JOURNAL.md` | Intent, why, and what happened — see **Keep the record** above |
+| `docs/`, `anywhere/docs/` | Setup/architecture docs and runbooks. `docs/CICD.md` is stale about NixOS workflow triggers |
 
 | Host | Arch | Role | Tailscale IP |
 |---|---|---|---|

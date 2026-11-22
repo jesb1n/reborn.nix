@@ -9,3 +9,4 @@ Non-negotiables repeated here because they matter most:
 - Never expose decrypted SOPS values, age private keys, OCI credentials, Terraform state or plans, or key files. Encrypted SOPS files and `age1…` public recipients may be tracked.
 - `git add` new Nix files before evaluating; flakes ignore untracked files.
 - Validate before proposing: `nix flake check` (from `anywhere/`), `make -C IaC fmt && tofu -chdir=IaC validate`, `kubectl kustomize anywhere/k8s/<app>`.
+- Read `docs/ROADMAP.md` before non-trivial work; record outcomes in `docs/JOURNAL.md` and choices in `docs/DECISIONS.md` in the same change.
