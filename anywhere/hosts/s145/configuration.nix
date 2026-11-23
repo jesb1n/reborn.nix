@@ -33,7 +33,17 @@ in
   boot.loader.grub.enable = lib.mkForce false;
   boot.loader.systemd-boot.enable = lib.mkForce true;
   boot.loader.efi.canTouchEfiVariables = lib.mkForce true;
-  boot.kernelParams = lib.mkForce [ "systemd.gpt_auto=0" ];
+  # NVMe (GIGABYTE GP-GSM2NE3256GNTD, root disk) dropped off the bus several
+  # times in Nov 2026 (abrupt reboots with no kernel errors in the journal,
+  # because the disk holding the journal was gone). Disabling NVMe APST and
+  # PCIe power management stopped it; tested by editing the systemd-boot
+  # entry at boot on 2026-11-17 and running clean since. Takes effect on reboot.
+  boot.kernelParams = lib.mkForce [
+    "systemd.gpt_auto=0"
+    "nvme_core.default_ps_max_latency_us=0"
+    "pcie_aspm=off"
+    "pcie_port_pm=off"
+  ];
 
   boot.initrd.availableKernelModules = [ "nvme" "xhci_pci" "ahci" "usb_storage" "sd_mod" ];
   boot.kernelModules = [ "kvm-amd" ];

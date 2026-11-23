@@ -2,6 +2,15 @@
 
 What we intend to do, in rough priority order. One `##` per initiative with a status line: `idea`, `active`, `done`, `dropped`. The plan for an initiative lives here as a checklist; when it finishes, the section shrinks to status, date and pointers into `JOURNAL.md` / `DECISIONS.md`. Current state of the system is **not** described here — that is `AGENTS.md`.
 
+## Rebuild s145 on a new root disk
+Status: **active** — since 2026-11-24. Journal 2026-11-22 to 24.
+The root NVMe drops under sustained I/O on any host; s145 is down. Essential state is salvaged to `~/s145-salvage/` on pro-darwin (age key, SSH host keys, Tailscale, k3s tokens + recovered SQLite, Traefik acme.json, Vaultwarden, Garage meta, journals).
+- [ ] Choose the new root: the 500 GB WD Blue SATA already in the laptop (data currently on it must move first), or a replacement NVMe
+- [ ] `nixos-anywhere` install (fleet-add-host skill) with the salvaged `/var/lib/sops-nix/key.txt`, `/etc/ssh` host keys and `/etc/machine-id` restored before first boot so sops, known_hosts and builder trust keep working
+- [ ] Restore `/var/lib/tailscale`, `/var/lib/nixos`, the k3s server dir with `state.db.recovered`, and the three local-path volumes; bootstrap Flux; re-apply the `tiny` taints
+- [ ] Decide whether to keep Garage at all (its NVMe data volume was empty)
+- [ ] Commit the s145 config (kernel params kept, harmless) once the host is back; keep the old NVMe for a return/RMA, never as a disk again
+
 ## Restore k3s storage health on s145
 Status: **idea** — observed 2026-11-19, no plan yet.
 Garage has two dead layout nodes and Immich's data is missing on the 500 GB data disk; the workload replicas were scaled down during the IPv6 work (`~/k3s-backup/replicas-before-scaledown.txt` on pro-darwin). Needs a decision on whether Garage stays at all now that OpenTofu state no longer depends on it.

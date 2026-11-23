@@ -36,3 +36,18 @@ Append-only log of what actually happened: rollouts, incidents, migrations. Date
 ## 2026-11-22: Agent instruction files consolidated; history files created
 
 **What.** `AGENTS.md` rewritten as the single rulebook (commit `9b2819a`); `CLAUDE.md` reduced to the import plus Claude-Code notes; Copilot instructions reduced to a pointer; pro-darwin host rules cut from 271 to 81 lines without dropping a rule; README backend line fixed. Then `docs/ROADMAP.md`, `docs/DECISIONS.md` and this file were created and seeded from the week's work, and a record-keeping rule was added to `AGENTS.md`.
+
+## 2026-11-22 to 24: s145 NVMe drops again during a deploy; root disk salvaged
+
+**What.** Tried to deploy s145 to persist the NVMe kernel parameters (`hosts/s145/configuration.nix`) and catch up six weeks of config. The host had run 5 days clean with the parameters typed at the boot menu.
+
+**Timeline.**
+- Pre-deploy inspection: every earlier crash (15 Nov, 17 Nov x3) ran without the parameters; SMART healthy (0 media errors, 17% used) but 2301 unsafe shutdowns; `pcie_aspm=off` was inert (firmware owns ASPM, L1 substates still enabled); APST confirmed disabled.
+- deploy-rs dry-activate failed on s145 with `genericBuild: command not found`: the auto-upgrade build in flight during the 17 Nov crash left 31 store paths registered but truncated (`stdenv-linux-no-cc/setup` was 0 bytes) plus one registered-but-missing path. None were in the running closure. `nix store verify --all` found them (it later hung on a daemon pipe and had to be killed; careful: `pgrep -f` on that string matches your own shell). `nix store repair` re-fetched all 31 from cache.nixos.org; `nix-store --verify --repair` fixed the missing one. Dry-activate then passed; new closure = kernel 6.18.59, auto-upgrade timer removed.
+- Real deploy (`--skip-checks`, since the full `nix flake check` was building all nine hosts on the ARM builder): about six minutes into activation, while copying 1547 paths and switching, the NVMe dropped. Host still answered ping from the router and nuc7i3, but SSH reset at `kex_exchange_identification` and the console showed journald EIO, the same signature as 15/17 Nov. Rollback could not run (root gone). Deploy cancelled on the Mac. The host needed a power cycle.
+- NVMe moved to pro-darwin over a JMicron USB-C bridge. SMART not passed by the bridge. `e2fsck -n`: only crash leftovers (unreplayed journal, free counts off, orphan flag), no structural damage. A full sequential `dd` read stalled after a few minutes with `dd` in uninterruptible wait and zero throughput: the drive drops under sustained load on a different host, bus and PSU too.
+- After replug, salvaged read-only with `debugfs rdump` (no mount, no writes): sops age key, SSH host keys, machine-id, Tailscale state, k3s tokens/TLS/creds/manifests, k3s SQLite db (+WAL), `/var/lib/nixos`, NetworkManager + systemd state, Samba, root and duck homes, the Traefik (acme.json), Vaultwarden (7.8 MB, integrity ok, 817 ciphers) and Garage (meta 472 KB, data 12 KB) local-path volumes, and 3.6 GB of journals. k3s `state.db` had freelist corruption; `.recover` produced a clean copy with 4472/4476 rows (`state.db.recovered`). Archive: `~/s145-root-salvage-2026-11-24.tgz` in `~/s145-salvage/` on pro-darwin, 1.3 GB, sha256 in `SHA256SUMS`.
+
+**Root cause.** The GIGABYTE GP-GSM2NE3256GNTD (Phison E13) stops responding under sustained I/O regardless of host or power-state settings. Not APST, not the laptop. The kernel parameters stay in the config (harmless) but are not the fix.
+
+**Open.** s145 is down (k3s control plane and all stateful apps with it). It needs a new root disk; see ROADMAP "Rebuild s145 on a new root disk".
