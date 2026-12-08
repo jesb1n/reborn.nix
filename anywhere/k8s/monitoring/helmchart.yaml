@@ -1,0 +1,140 @@
+# kube-prometheus-stack through k3s's built-in helm-controller (no Flux).
+# `kubectl apply -k` this directory; the controller runs `helm upgrade
+# --install` in a Job. Values are inline because HelmChart cannot read a
+# kustomize-generated ConfigMap. CRDs are installed on first install only;
+# on a chart major bump, apply the new CRDs by hand first (see README).
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: kube-prometheus-stack
+  namespace: monitoring
+spec:
+  repo: https://prometheus-community.github.io/helm-charts
+  chart: kube-prometheus-stack
+  version: "88.1.5"
+  targetNamespace: monitoring
+  timeout: 15m
+  valuesContent: |-
+    # Overrides for kube-prometheus-stack 88.1.5 — host + cluster metrics.
+    # Heavy components pin to oracle-in-arm1 (2 OCPU / 12 GB).
+
+    defaultRules:
+      rules:
+        etcd: false
+        windows: false
+        kubeControllerManager: false
+        kubeProxy: false
+        kubeSchedulerAlerting: false
+        kubeSchedulerRecording: false
+
+    # k3s embeds these; default ServiceMonitors fail or noisily alert.
+    kubeControllerManager:
+      enabled: false
+    kubeScheduler:
+      enabled: false
+    kubeProxy:
+      enabled: false
+    kubeEtcd:
+      enabled: false
+
+    alertmanager:
+      alertmanagerSpec:
+        nodeSelector:
+          kubernetes.io/hostname: oracle-in-arm1
+        resources:
+          requests:
+            cpu: 20m
+            memory: 64Mi
+          limits:
+            memory: 128Mi
+
+    grafana:
+      defaultDashboardsTimezone: Asia/Kolkata
+      admin:
+        existingSecret: grafana-admin
+        userKey: admin-user
+        passwordKey: admin-password
+      ingress:
+        enabled: false
+      nodeSelector:
+        kubernetes.io/hostname: oracle-in-arm1
+      resources:
+        requests:
+          cpu: 50m
+          memory: 256Mi
+        limits:
+          memory: 512Mi
+      # Extra dashboards (downloaded from grafana.com on Grafana start).
+      # Provider name must match the key under dashboards: — keep separate from
+      # the sidecar provider that loads kube-prometheus ConfigMap dashboards.
+      dashboardProviders:
+        dashboardproviders.yaml:
+          apiVersion: 1
+          providers:
+            - name: apps
+              orgId: 1
+              folder: Apps
+              type: file
+              disableDeletion: false
+              editable: true
+              options:
+                path: /var/lib/grafana/dashboards/apps
+      dashboards:
+        apps:
+          traefik:
+            # Official Traefik Labs — Kubernetes / ServiceMonitor layout
+            gnetId: 17347
+            revision: 9
+            datasource:
+              - name: DS_PROMETHEUS
+                value: Prometheus
+          cloudflared:
+            # Community Cloudflare Tunnel dashboard (no official grafana.com ID)
+            gnetId: 24874
+            revision: 4
+            datasource:
+              - name: DS_PROMETHEUS
+                value: Prometheus
+          immich:
+            # Community Immich overview (Immich has no official dashboard)
+            gnetId: 22555
+            revision: 1
+            datasource:
+              - name: DS_PROMETHEUS
+                value: Prometheus
+
+    kube-state-metrics:
+      nodeSelector:
+        kubernetes.io/hostname: oracle-in-arm1
+
+    # node-exporter DaemonSet: chart default tolerates all NoSchedule (covers tiny micros).
+
+    prometheusOperator:
+      nodeSelector:
+        kubernetes.io/hostname: oracle-in-arm1
+
+    prometheus:
+      prometheusSpec:
+        scrapeInterval: 30s
+        retention: 15d
+        retentionSize: 18GB
+        nodeSelector:
+          kubernetes.io/hostname: oracle-in-arm1
+        resources:
+          requests:
+            cpu: 200m
+            memory: 512Mi
+          limits:
+            memory: 2Gi
+        # Discover ServiceMonitors / PodMonitors in any namespace (app metrics follow-up).
+        serviceMonitorSelectorNilUsesHelmValues: false
+        podMonitorSelectorNilUsesHelmValues: false
+        ruleSelectorNilUsesHelmValues: false
+        storageSpec:
+          volumeClaimTemplate:
+            spec:
+              storageClassName: local-path
+              accessModes: ["ReadWriteOnce"]
+              resources:
+                requests:
+                  storage: 20Gi

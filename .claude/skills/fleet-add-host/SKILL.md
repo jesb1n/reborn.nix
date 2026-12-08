@@ -17,9 +17,11 @@ fleet host. Never add it to `lib/fleet.nix`.
 Ask what is not obvious from the request:
 
 - name, architecture, and class (`micro`, `arm`, `on-prem`, `rpi`)
-- role: almost always a k3s `agent`; `s145` is the only server
+- role: almost always a k3s `agent`. The control plane is three embedded-etcd
+  servers (`oracle-in-arm1` with `clusterInit`, `oracle-eu-arm1`, `rpi`); add a
+  server only deliberately, and keep the count odd for quorum
 - whether it can build its own closure. `remoteBuild = false` for anything
-  small or slow (micros, `rpi`), which then builds on `s145` (x86_64) or
+  small or slow (micros, `rpi`), which then builds on `nuc7i3` (x86_64) or
   `oracle-eu-arm1` (aarch64). A host that is itself a registered builder must
   keep `remoteBuild = true`.
 - `fastConnection = false` for hosts on slow or distant links, so they
@@ -35,22 +37,21 @@ constructor and longer timeouts; keep both).
 
 | File | Change |
 |---|---|
-| `anywhere/lib/fleet.nix` | New entry: `system`, `role`, `class`, `wave` (`workers` unless it is a canary), a unique `order` that places it before `s145` (100), timeouts, `remoteBuild`, `fastConnection` |
+| `anywhere/lib/fleet.nix` | New entry: `system`, `role`, `class`, `wave` (`workers` unless it is a canary), a unique `order` (deploy position; workers after the canaries), timeouts, `remoteBuild`, `fastConnection` |
 | `anywhere/hosts/<name>/` | `configuration.nix` (hostname, Tailscale `--hostname`, `services.k3s.nodeName`/`nodeIP`, hardware and boot only; everything shared comes from `profiles/`), `sops.nix`, `disko-config.nix` |
 | `anywhere/flake.nix` | A hand-written `nixosConfigurations.<name>` stanza next to its siblings (they are not generated from the inventory) |
-| `anywhere/.sops.yaml` | The host's public age recipient under `keys:`, a `secrets/<name>/.*` rule, and the host added to the shared `secrets/k3s/.*` and `secrets/tailscale/.*` rules |
-| `anywhere/tests/fleet-invariants.nix` | Host count assertion (currently `== 9`) and the "nine" in its messages |
+| `anywhere/.sops.yaml` | The host's public age recipient under `keys:`, a `secrets/<name>/.*` rule, and the host added to the shared `secrets/k3s/.*` and `secrets/tailscale/.*` rules (a server also to `secrets/k3s-servers/.*`) |
+| `anywhere/tests/fleet-invariants.nix` | Host count assertion (currently `== 8`) and the count in its messages |
 | `AGENTS.md` | Host table row with the Tailscale IP, and the count mentioned under "Nix fleet" |
 
 Also, depending on the host:
 
-- `profiles/base.nix` / the Macs' `programs.ssh.knownHosts` and
-  `/etc/nix/machines` if it becomes a builder
+- if it becomes a builder: import `profiles/nix-builder.nix`, add it to
+  `builderHosts` in `tests/fleet-invariants.nix`, and to the Macs'
+  `programs.ssh.knownHosts` and `/etc/nix/machines`
 - `lib/binary-caches.nix` only if it serves a cache. It needs a real keypair
   first; a placeholder public key breaks evaluation. `flake.nix` `nixConfig`
   must stay a literal copy of `flakeNixConfig`.
-- `.github/workflows/nixos-reconcile.yml`: the `target` choice list names
-  every host
 - `smartd.nix` for bare metal
 
 `services.k3s.nodeIP` is the host's Tailscale IP, which does not exist until
@@ -105,8 +106,8 @@ the host and its address, immediately before running. Before proposing it:
   (`ssh <user>@<ip> 'hostname; lsblk'`) and that `disko-config.nix` names the
   right device
 - for an existing host being reinstalled, confirm what data lives on it.
-  `s145` holds the only copy of the cluster state and the data disk; treat a
-  reinstall there as a recovery project, not a command.
+  A k3s server holds an etcd member: remove it from the cluster cleanly first
+  and reinstall servers one at a time so the other two keep quorum.
 - take an OCI boot-volume backup for cloud instances
 
 General form, from `anywhere/`, staging the age key with `--extra-files`:
@@ -120,7 +121,7 @@ rm -rf "$extra"
 
 **1 GB micros cannot be installed this way.** They run out of memory during
 kexec and the build. Follow `anywhere/docs/ORACLE-IN-MICRO-NIXOS.md` exactly:
-run the install from `s145`, add 2 G swap on the target first, one host at a
+run the install from an x86_64 builder (`nuc7i3`), add 2 G swap on the target first, one host at a
 time. For a Pi 4 see `anywhere/docs/RPI4-KEXEC-FIX.md` and
 `anywhere/hosts/rpi/README.md`.
 
@@ -128,14 +129,15 @@ time. For a Pi 4 see `anywhere/docs/RPI4-KEXEC-FIX.md` and
 
 ```bash
 ssh duck@<name> 'systemctl is-system-running; sudo tailscale ip -4'
-KUBECONFIG=~/.kube/s145.yaml kubectl get nodes -o wide
+KUBECONFIG=~/.kube/homelab.yaml kubectl get nodes -o wide
 .claude/skills/fleet-health/scripts/fleet-health.sh <name>
 ```
 
 - Correct `nodeIP` if a placeholder was used, then deploy with the
   fleet-deploy skill to prove the normal update path works.
 - Micros need their taint, which NixOS does not manage (confirm first):
-  `ssh duck@s145 'sudo k3s kubectl taint node <name> tiny=true:NoSchedule --overwrite'`
+  `kubectl taint node <name> tiny=true:NoSchedule --overwrite` (or `just taint-tiny`
+  from `anywhere/` after adding it to that recipe's list)
 - If it is a builder, check `nix store info --store ssh-ng://duck@<name>`
   reports `Trusted: 1` from the Mac.
 

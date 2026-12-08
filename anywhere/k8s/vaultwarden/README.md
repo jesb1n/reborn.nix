@@ -1,8 +1,11 @@
 # Vaultwarden
 
-Vaultwarden deployment for the k3s cluster. Flux owns this directory through
-[`../../clusters/s145/vaultwarden.yaml`](../../clusters/s145/vaultwarden.yaml)
-and reconciles it after changes reach `main`.
+> **Parked — not deployed.** Waiting for a storage design: the cluster has
+> only node-local `local-path` storage and the old pin target `s145` is retired
+> (2026-12-08). The data was salvaged off-cluster. Choose a node and backup
+> story, update the `nodeSelector`, add a `kustomization.yaml` (there is none yet), then
+> `just deploy vaultwarden`. The rest of this file is the pre-retirement
+> description.
 
 ## What This Creates
 
@@ -15,16 +18,13 @@ and reconciles it after changes reach `main`.
 
 This uses Vaultwarden's default SQLite database, so keep `replicas: 1`.
 
-## Validate and reconcile
+## Validate and deploy (once un-parked)
 
 ```bash
 kubectl apply --dry-run=client -f anywhere/k8s/vaultwarden/
-flux reconcile kustomization vaultwarden -n flux-system --with-source
+just deploy vaultwarden          # from anywhere/; needs a kustomization.yaml
 kubectl -n vaultwarden rollout status deploy/vaultwarden
 ```
-
-Reconciliation changes the live cluster. Commit and push reviewed changes
-before requesting it; do not apply this Flux-owned directory directly.
 
 Open:
 
@@ -61,11 +61,11 @@ unset ADMIN_TOKEN
 kubectl -n vaultwarden rollout restart deploy/vaultwarden
 ```
 
-The Secret is intentionally outside the Flux-managed directory. Back up the
+The Secret is intentionally not in this directory. Back up the
 admin hash in a password manager; never commit it or place it in command-line
 arguments.
 
 ## Backups
 
-Everything important lives in the `vaultwarden-data` PVC. Back it up off `s145`
-regularly; losing that PVC means losing the Vaultwarden database and attachments.
+Everything important lives in the `vaultwarden-data` PVC. Back it up off the
+pinned node regularly; losing that PVC means losing the Vaultwarden database and attachments.

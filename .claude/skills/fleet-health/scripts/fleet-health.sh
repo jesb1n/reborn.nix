@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Read-only health snapshot of the NixOS fleet and the s145 k3s cluster.
+# Read-only health snapshot of the NixOS fleet and the homelab k3s cluster.
 # Nothing here changes state: only `kubectl get` and a fixed read-only SSH
 # probe. Works with the macOS system bash (3.2).
 #
@@ -10,7 +10,7 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null) || {
   echo "fleet-health: not inside the repo" >&2; exit 2; }
 FLEET_FILE="$REPO_ROOT/anywhere/lib/fleet.nix"
-export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/s145.yaml}"
+export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/homelab.yaml}"
 SSH_USER=${FLEET_SSH_USER:-duck}
 K="kubectl --request-timeout=15s"
 
@@ -64,30 +64,21 @@ if [ "$do_cluster" = 1 ]; then
   section "pods with high restart counts (>= 5)"
   $K get pods -A --no-headers 2>/dev/null | awk '$5 + 0 >= 5 {print $1, $2, "restarts=" $5, $6, $7, $8}' | grep . || echo "none"
 
-  section "Flux kustomizations"
-  ks=$($K get kustomizations.kustomize.toolkit.fluxcd.io -n flux-system --no-headers \
-      -o custom-columns='NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,SUSPENDED:.spec.suspend,REVISION:.status.lastAppliedRevision,MESSAGE:.status.conditions[?(@.type=="Ready")].message' 2>&1)
-  printf '%s\n' "$ks"
-  n=$(printf '%s\n' "$ks" | awk '$2 != "True"' | grep -c .)
-  [ "$n" = 0 ] || flag "$n Flux kustomization(s) not Ready"
-  n=$(printf '%s\n' "$ks" | awk '$3 == "true"' | grep -c .)
-  [ "$n" = 0 ] || flag "$n Flux kustomization(s) suspended: pushes to main will not deploy until resumed"
+  section "k3s HelmCharts (helm.cattle.io)"
+  hc=$($K get helmcharts.helm.cattle.io -A --no-headers \
+      -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,CHART:.spec.chart,VERSION:.spec.version,JOB:.status.jobName' 2>&1)
+  printf '%s\n' "${hc:-none}"
 
-  section "Flux HelmReleases"
-  hr=$($K get helmreleases.helm.toolkit.fluxcd.io -A --no-headers \
-      -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,MESSAGE:.status.conditions[?(@.type=="Ready")].message' 2>&1)
-  printf '%s\n' "$hr"
-  n=$(printf '%s\n' "$hr" | awk '$3 != "True"' | grep -c .)
-  [ "$n" = 0 ] || flag "$n HelmRelease(s) not Ready"
+  section "failed Jobs (incl. helm-install-*)"
+  $K get jobs -A --no-headers \
+      -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,FAILED:.status.failed' 2>/dev/null \
+    | awk '$3 != "<none>" && $3 + 0 > 0' | grep . || echo "none"
 
-  section "Flux source vs local main"
-  rev=$($K get gitrepositories.source.toolkit.fluxcd.io -n flux-system flux-system \
-      -o jsonpath='{.status.artifact.revision}' 2>/dev/null)
-  echo "cluster: ${rev:-unknown}"
-  [ "$($K get gitrepositories.source.toolkit.fluxcd.io -n flux-system flux-system -o jsonpath='{.spec.suspend}' 2>/dev/null)" != true ] \
-    || flag "Flux GitRepository flux-system is suspended: the cluster is not following main"
-  echo "origin/main (last fetched): $(git -C "$REPO_ROOT" rev-parse origin/main 2>/dev/null)"
-  echo "local HEAD: $(git -C "$REPO_ROOT" rev-parse HEAD)"
+  section "control-plane servers (etcd members)"
+  $K get nodes --no-headers -l node-role.kubernetes.io/control-plane=true \
+      -o custom-columns='NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status' 2>/dev/null
+  n=$($K get nodes --no-headers -l node-role.kubernetes.io/control-plane=true 2>/dev/null | awk '$2 ~ /^Ready/' | grep -c .)
+  [ "$n" -ge 2 ] || flag "only $n control-plane server(s) Ready: etcd has lost quorum or is about to"
 fi
 
 if [ "$do_hosts" = 1 ]; then

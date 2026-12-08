@@ -61,29 +61,20 @@
     let
       fleet = import ./lib/fleet.nix;
 
-      linuxSystems = [
-        "aarch64-linux"
-        "x86_64-linux"
-      ];
-
       managementSystems = [
         "aarch64-darwin"
         "x86_64-linux"
       ];
 
       forAllManagementSystems = nixpkgs.lib.genAttrs managementSystems;
-      forAllLinuxSystems = nixpkgs.lib.genAttrs linuxSystems;
-
-      hostsForSystem = system:
-        nixpkgs.lib.filterAttrs (_: host: host.system == system) fleet;
 
       activationFor = host:
         deploy-rs.lib.${fleet.${host}.system}.activate.nixos self.nixosConfigurations.${host};
 
-      mkDeployNode = ci: host: metadata: {
+      mkDeployNode = host: metadata: {
         hostname = host;
         sshUser = "duck";
-        remoteBuild = if ci then false else metadata.remoteBuild;
+        remoteBuild = metadata.remoteBuild;
         fastConnection = metadata.fastConnection;
         activationTimeout = metadata.activationTimeout;
         confirmTimeout = metadata.confirmTimeout;
@@ -94,22 +85,7 @@
         };
       };
 
-      deployNodes = nixpkgs.lib.mapAttrs (mkDeployNode false) fleet;
-      ciDeployNodes = nixpkgs.lib.mapAttrs (mkDeployNode true) fleet;
-
-      releasePackages = system:
-        (nixpkgs.lib.concatMapAttrs
-          (host: _: {
-            "${host}-toplevel" = self.nixosConfigurations.${host}.config.system.build.toplevel;
-            "${host}-activation" = activationFor host;
-          })
-          (hostsForSystem system))
-        // {
-          # The deployment runner realizes this small, pinned executable before
-          # production credentials are loaded. It must not enter the broad
-          # operator devShell during an activation.
-          deploy-rs = deploy-rs.packages.${system}.default;
-        };
+      deployNodes = nixpkgs.lib.mapAttrs mkDeployNode fleet;
     in {
       inherit fleet;
 
@@ -122,7 +98,7 @@
               pkgs.age
               deploy-rs.packages.${system}.default
               disko.packages.${system}.default
-              pkgs.fluxcd
+              pkgs.just
               nixos-anywhere.packages.${system}.default
               pkgs.sops
               pkgs.ssh-to-age
@@ -189,15 +165,6 @@
         ];
       };
 
-      nixosConfigurations.s145 = nixpkgs-unstable.lib.nixosSystem {
-        system = "x86_64-linux";
-
-        modules = [
-          disko.nixosModules.disko
-          sops-nix.nixosModules.sops
-          ./hosts/s145/configuration.nix
-        ];
-      };
 
       nixosConfigurations.nuc7i3 = nixpkgs-unstable.lib.nixosSystem {
         system = "x86_64-linux";
@@ -281,35 +248,19 @@
         ];
       };
 
-      packages = forAllLinuxSystems (system:
-        (releasePackages system) // {
-          # CI invokes the pinned deploy-rs binary directly so it does not
-          # materialize the operator devShell's unrelated tool closure.
-          deploy-rs = deploy-rs.packages.${system}.default;
-        });
 
       deploy.nodes = deployNodes;
 
-      # CI imports native release closures before using this topology. Every
-      # node is therefore a local no-op realization followed by an SSH copy.
-      ciDeploy.nodes = ciDeployNodes;
 
       checks = builtins.mapAttrs
         (system: deployLib:
-          let
-            normalDeployChecks = deployLib.deployChecks self.deploy;
-            ciDeployChecks = deployLib.deployChecks self.ciDeploy;
-          in
-          normalDeployChecks
-          // nixpkgs.lib.mapAttrs'
-            (name: value: nixpkgs.lib.nameValuePair "ci-${name}" value)
-            ciDeployChecks
+          deployLib.deployChecks self.deploy
           // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
             fleet-invariants = import ./tests/fleet-invariants.nix {
               pkgs = nixpkgs.legacyPackages.${system};
               inherit (nixpkgs) lib;
               inherit fleet;
-              inherit (self) nixosConfigurations deploy ciDeploy;
+              inherit (self) nixosConfigurations deploy;
               nixosRaspberrypi = nixos-raspberrypi;
             };
 

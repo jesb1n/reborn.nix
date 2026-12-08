@@ -1,63 +1,61 @@
 # Copy this file to .sops.yaml after replacing the placeholder age recipients.
 #
-# This mirrors the retire.nix pattern:
-# - master key: lives on your Mac and can edit/decrypt all secrets
-# - admin/build-machine keys: can edit/decrypt all secrets
-# - host key: lives on oci-nixos at /var/lib/sops-nix/key.txt and can decrypt
-#   only this host's secrets during NixOS activation
+# - operator keys (pro_darwin, mark): live on the Macs and can edit/decrypt
+#   every secret
+# - host key: lives on the host at /var/lib/sops-nix/key.txt and can decrypt
+#   only the files listed for it, during NixOS activation
+# - in-cluster secrets (k8s/<app>/*secret.yaml) are encrypted to the operator
+#   keys only; `just deploy <app>` decrypts them on the Mac
 
 keys:
-  - &master age1YOUR_MASTER_PUBLIC_AGE_KEY
-  - &s145 age1YOUR_S145_PUBLIC_AGE_KEY
-  - &oci_nixos age1YOUR_OCI_NIXOS_PUBLIC_AGE_KEY
+  - &pro_darwin age1YOUR_PRO_DARWIN_PUBLIC_AGE_KEY
+  - &mark age1YOUR_MARK_PUBLIC_AGE_KEY
+  - &k3s_server age1YOUR_K3S_SERVER_PUBLIC_AGE_KEY
   - &oracle_eu_micro1 age1YOUR_ORACLE_EU_MICRO1_PUBLIC_AGE_KEY
-  - &oracle_eu_micro2 age1YOUR_ORACLE_EU_MICRO2_PUBLIC_AGE_KEY
-  - &rpi age1YOUR_RPI_PUBLIC_AGE_KEY
 
 creation_rules:
-  - path_regex: secrets/oci-nixos/.*
+  - path_regex: secrets/k3s-server/.*
     key_groups:
       - age:
-          - *master
-          - *s145
-          - *oci_nixos
+          - *pro_darwin
+          - *mark
+          - *k3s_server
 
   - path_regex: secrets/oracle-eu-micro1/.*
     key_groups:
       - age:
-          - *master
-          - *s145
+          - *pro_darwin
+          - *mark
           - *oracle_eu_micro1
 
-  - path_regex: secrets/oracle-eu-micro2/.*
+  # Server-only shared secrets (e.g. Traefik's Cloudflare token).
+  - path_regex: secrets/k3s-servers/.*
     key_groups:
       - age:
-          - *master
-          - *s145
-          - *oracle_eu_micro2
-
-  - path_regex: secrets/rpi/.*
-    key_groups:
-      - age:
-          - *master
-          - *s145
-          - *rpi
+          - *pro_darwin
+          - *mark
+          - *k3s_server
 
   - path_regex: secrets/k3s/.*
     key_groups:
       - age:
-          - *master
-          - *s145
-          - *oci_nixos
+          - *pro_darwin
+          - *mark
+          - *k3s_server
           - *oracle_eu_micro1
-          - *oracle_eu_micro2
 
   - path_regex: secrets/tailscale/.*
     key_groups:
       - age:
-          - *master
-          - *s145
-          - *oci_nixos
+          - *pro_darwin
+          - *mark
+          - *k3s_server
           - *oracle_eu_micro1
-          - *oracle_eu_micro2
-          - *rpi
+
+  # One rule per in-cluster secret file; only data/stringData is encrypted.
+  - path_regex: k8s/<app>/secret.yaml
+    encrypted_regex: "^(data|stringData)$"
+    key_groups:
+      - age:
+          - *pro_darwin
+          - *mark

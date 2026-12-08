@@ -1,0 +1,72 @@
+# Cluster workloads are applied from an operator Mac; nothing in the cluster
+# pulls from Git. Run from anywhere/ (direnv sets KUBECONFIG and
+# SOPS_AGE_KEY_FILE). `just` with no arguments lists the recipes.
+
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+# Apps in dependency order: monitoring first (its CRDs back the PodMonitors).
+apps := "monitoring cloudflared"
+
+default:
+    @just --list
+
+# Write ~/.kube/homelab.yaml from the clusterInit server, pointed at its Tailscale IP.
+kubeconfig server="oracle-in-arm1" ip="100.117.227.112":
+    umask 077; ssh duck@{{server}} 'sudo cat /etc/rancher/k3s/k3s.yaml' \
+      | sed -e 's#https://127.0.0.1:6443#https://{{ip}}:6443#' -e 's#: default$#: homelab#' \
+      > ~/.kube/homelab.yaml.new
+    mv ~/.kube/homelab.yaml.new ~/.kube/homelab.yaml
+    @echo "wrote ~/.kube/homelab.yaml (server {{ip}})"
+
+# Render an app offline.
+render app:
+    kubectl kustomize k8s/{{app}}
+
+# Show what `deploy` would change (secrets excluded).
+diff app:
+    kubectl diff -k k8s/{{app}} || true
+
+# Apply an app: its sops secrets first (decrypted only in the pipe), then the kustomization.
+deploy app:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    shopt -s nullglob
+    # Secrets need their namespace to exist before the kustomization creates it.
+    if [ -f k8s/{{app}}/namespace.yaml ]; then
+      kubectl apply -f k8s/{{app}}/namespace.yaml
+    fi
+    changed=0
+    for f in k8s/{{app}}/*secret.yaml; do
+      echo "secret: $f"
+      out=$(sops -d "$f" | kubectl apply -f -)
+      echo "$out"
+      [[ "$out" == *unchanged* ]] || changed=1
+    done
+    kubectl apply -k k8s/{{app}}
+    # Pods read secrets at start, so a changed secret needs a restart to take effect.
+    if [ "$changed" = 1 ] && [ -f k8s/{{app}}/namespace.yaml ]; then
+      ns=$(kubectl create --dry-run=client -o jsonpath='{.metadata.name}' -f k8s/{{app}}/namespace.yaml)
+      if [ -n "$(kubectl -n "$ns" get deployments -o name)" ]; then
+        echo "secret changed: restarting deployments in $ns"
+        kubectl -n "$ns" rollout restart deployment
+      fi
+    fi
+
+# Apply every app in dependency order. The monitoring HelmChart installs its
+# chart asynchronously (a helm-install Job), so wait for the Prometheus Operator
+# CRDs that later apps' PodMonitors need before continuing.
+deploy-all:
+    for a in {{apps}}; do \
+      just deploy "$a"; \
+      if [ "$a" = monitoring ]; then \
+        echo "waiting for the Prometheus Operator CRDs (helm install runs in a Job)..."; \
+        until kubectl get crd podmonitors.monitoring.coreos.com >/dev/null 2>&1; do sleep 10; done; \
+        kubectl wait --for=condition=Established crd/podmonitors.monitoring.coreos.com --timeout=5m; \
+      fi; \
+    done
+
+# Taint the 1 GB micros; the taint is not in NixOS and is lost when a node re-registers.
+taint-tiny:
+    for n in oracle-eu-micro1 oracle-eu-micro2 oracle-in-micro1 oracle-in-micro2; do \
+      kubectl taint node "$n" tiny=true:NoSchedule --overwrite; \
+    done

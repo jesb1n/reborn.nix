@@ -1,10 +1,12 @@
 # Immich
 
-Flux-managed Immich deployment for the `s145` k3s cluster. Registered as the
-`immich` Kustomization in
-[`../../clusters/s145/immich.yaml`](../../clusters/s145/immich.yaml)
-(`dependsOn: infra`, SOPS decryption, `prune: true`).
-[`immich-public-proxy`](../immich-public-proxy/) depends on this Kustomization.
+> **Parked — not deployed.** These manifests still describe the old
+> Flux-managed install on `s145` (retired 2026-12-08): a Flux `HelmRelease` +
+> `HelmRepository` and static `hostPath` PVs on s145's disk. Nothing applies
+> them now, and `just deploy immich` would fail. Before use, convert the
+> release to a k3s `HelmChart` (see [`../monitoring/helmchart.yaml`](../monitoring/helmchart.yaml)),
+> replace the s145 PVs with storage on a current node, and add `immich` to the
+> `justfile`'s `apps`. The rest of this file is the pre-retirement description.
 
 ## What This Creates
 

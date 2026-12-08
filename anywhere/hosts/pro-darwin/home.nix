@@ -162,10 +162,10 @@
       run install -D -m 0755 ${hook} "$HOME/.git-template/hooks/pre-commit"
     '';
 
-  # Kubernetes MCP server (Homebrew formula): read-only, s145 cluster only.
+  # Kubernetes MCP server (Homebrew formula): read-only, homelab cluster only.
   # It never falls back to ~/.kube/config, which holds the GKE work contexts.
   xdg.configFile."kubernetes-mcp-server/config.toml".text = ''
-    kubeconfig = "${config.home.homeDirectory}/.kube/s145.yaml"
+    kubeconfig = "${config.home.homeDirectory}/.kube/homelab.yaml"
     read_only = true
     toolsets = ["core", "config", "helm"]
   '';

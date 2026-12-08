@@ -2,54 +2,44 @@
 
 What we intend to do, in rough priority order. One `##` per initiative with a status line: `idea`, `active`, `done`, `dropped`. The plan for an initiative lives here as a checklist; when it finishes, the section shrinks to status, date and pointers into `JOURNAL.md` / `DECISIONS.md`. Current state of the system is **not** described here — that is `AGENTS.md`.
 
-## Three-server k3s control plane
-Status: **active** — since 2026-12-08. Decision 2026-12-08.
-Servers deployed 2026-12-08 (journal): `oracle-in-arm1` (clusterInit), `oracle-eu-arm1` and `rpi` are embedded-etcd servers; agents register through `oracle-in-arm1`. Pi-hole removed from rpi in the same change. A fresh cluster; nothing is restored from s145.
-- [x] Before deploying rpi: move DNS off Pi-hole (tailnet DNS was already AdGuard; home router not checked) — Tailscale admin → DNS (global nameserver `100.118.166.120` / "Override local DNS") and the home router's DHCP DNS, if either points at the Pi
-- [ ] Fix the operator Mac's SSH agent (refuses to sign) and verify `oracle-in-micro2`'s missing host key out of band
-- [x] Clear old-cluster state on the seven online nodes (2026-12-08; no local-path data was on them; journal 2026-12-08)
-- [ ] Same for `nuc7i3` when it is back online (it may hold `omniroute` data — check `/var/lib/rancher/k3s/storage` first)
-- [x] Deploy the three servers; 3-member etcd healthy (2026-12-08)
-- [ ] Deploy the four micros as agents (need an x86 builder: s145/nuc7i3 back, or the nixos-ci release path) and re-apply `tiny` taints
-- [ ] Fix `/etc/nix/fleet-builder-key` on both Macs: it is `~/.ssh/id_ed25519`, which no host authorizes (journal 2026-12-08); a dedicated builder key is the preferred fix
-- [ ] Watch rpi's etcd (leader changes, slow fsync warnings) for a week
-- [ ] Deliver Traefik's HelmChartConfig + Cloudflare ACME secret to the servers (today only `hosts/s145/traefik.nix` does it)
-- [ ] Bootstrap Flux on the new cluster; re-apply the `tiny` taints; new kubeconfig in `~/.kube/`
-- [ ] Re-pin or park the s145-pinned apps (`immich`, `immich-public-proxy`, `vaultwarden`); restore Vaultwarden from `~/s145-salvage/`
-- [ ] Rework `scripts/fleet-reconcile` for several servers (it validates exactly one and routes health checks through it)
-- [ ] Turn s145 into an agent at its rebuild; with the current config it would join as a fourth server
+## Homelab restructure: HA control plane, push-based apps, cleanup
+Status: **active** — since 2026-12-08. Decisions 2026-12-08 (three-server control plane, push-based deploys, NixOS CI removed, s145 retired, dedicated builder key, removals).
+Cluster: `oracle-in-arm1` (clusterInit), `oracle-eu-arm1`, `rpi` as embedded-etcd servers that also run workloads; the four micros as tainted agents. Tuned 2026-12-08 (journal).
+- [x] Three servers deployed, 3-member etcd healthy; rpi on the same k3s build (2026-12-08)
+- [x] Four micros joined and tainted; performance tuning on all seven online nodes (2026-12-08)
+- [x] Dedicated builder key for pro-darwin; nuc7i3 replaces s145 as x86_64 builder in both Macs' config (2026-12-08)
+- [x] NixOS CI, Flux, s145, Garage, omniroute, immich-public-proxy, litellm, `_infra` and Pi-hole removed from the repo (2026-12-08)
+- [ ] Traefik on the servers (`profiles/traefik.nix`), pinned to `oracle-in-arm1`; verify it gets certificates
+- [ ] `just deploy-all` (monitoring, cloudflared) and verify each
+- [ ] air-darwin: generate `~/.ssh/nix-builder_ed25519`, add its `.pub` to `profiles/nix-builder.nix`, deploy the builders, `darwin-rebuild switch` on air-darwin
+- [ ] pro-darwin: grant the terminal App Management permission and re-run `darwin-rebuild switch` (home-manager part aborted 2026-12-08)
+- [ ] nuc7i3 back online: clear its old k3s state, deploy it as agent + x86_64 builder
+- [ ] Storage design for stateful apps (no node has a large disk now), then Vaultwarden (restore from `/Users/duck/s145-salvage/` on air-darwin) and possibly Immich (convert its HelmRelease to a `HelmChart`, drop the s145 `hostPath` PVs)
+- [ ] Check the home router's DHCP DNS does not still point at the Pi's LAN address
+- [ ] Watch etcd for a week (leader changes, lease losses, slow fdatasync — rpi's SD card most of all); on 2026-12-08 k3s on oracle-in-arm1 lost its lease once under load (journal). If it recurs, consider the Frankfurt member's latency or moving the third server closer
+- [ ] Point `g1.beijns.eu.org` (Grafana, tailnet-only) at a server's Tailscale IP; it still resolves to s145
+- [ ] Consider `builders-use-substitutes = true` on the Macs so builders fetch from caches instead of receiving uploads from the Mac
 - [ ] Later: a Tailscale Service (`svc:k8s-api`, raw TCP 6443) as a stable API/join address, plus its `--tls-san`; needs tagged servers, policy changes and an API token. Deferred 2026-12-08. Until then joins and `kubectl` depend on `oracle-in-arm1` being up
 
 ## Rebuild s145 on a new root disk
-Status: **active** — since 2026-11-24. Journal 2026-11-22 to 24.
-The root NVMe drops under sustained I/O on any host; s145 is down. Essential state is salvaged to `~/s145-salvage/` on pro-darwin (age key, SSH host keys, Tailscale, k3s tokens + recovered SQLite, Traefik acme.json, Vaultwarden, Garage meta, journals).
-- [ ] Choose the new root: the 500 GB WD Blue SATA already in the laptop (data currently on it must move first), or a replacement NVMe
-- [ ] `nixos-anywhere` install (fleet-add-host skill) with the salvaged `/var/lib/sops-nix/key.txt`, `/etc/ssh` host keys and `/etc/machine-id` restored before first boot so sops, known_hosts and builder trust keep working
-- [ ] Restore `/var/lib/tailscale`, `/var/lib/nixos`, the k3s server dir with `state.db.recovered`, and the three local-path volumes; bootstrap Flux; re-apply the `tiny` taints
-- [ ] Decide whether to keep Garage at all (its NVMe data volume was empty)
-- [ ] Commit the s145 config (kernel params kept, harmless) once the host is back; keep the old NVMe for a return/RMA, never as a disk again
+Status: **dropped** 2026-12-08 — s145 retired instead (decision 2026-12-08). Its salvage stays in `/Users/duck/s145-salvage/` on air-darwin; keep the old NVMe for a return/RMA only.
 
 ## Restore k3s storage health on s145
-Status: **idea** — observed 2026-11-19, no plan yet.
-Garage has two dead layout nodes and Immich's data is missing on the 500 GB data disk; the workload replicas were scaled down during the IPv6 work (`~/k3s-backup/replicas-before-scaledown.txt` on pro-darwin). Needs a decision on whether Garage stays at all now that OpenTofu state no longer depends on it.
-- [ ] Inventory what is on the data disk and what each PVC expects
-- [ ] Decide Garage's future (keep for app storage, or remove `k8s/garage` and its Flux registration)
-- [ ] Restore or re-create Immich data, then scale replicas back up
+Status: **dropped** 2026-12-08 — superseded by the restructure: s145 retired, Garage removed, Immich parked.
 
 ## Decide the Frankfurt inbound Tailscale rule
 Status: **idea**.
 The IPv6 pass-2 apply removed a console-added security-list rule ("Tailsclae") that allowed inbound UDP 41641 from anywhere on the EU VCN. Direct connections still work via hole punching, but if `oracle-eu-arm1` (builder, nix-serve) should be directly reachable without it, add it to `IaC/vcn.tf` as a variable rather than recreating the drift.
 
 ## Re-enable automatic NixOS CI triggers
-Status: **idea**.
-`nixos-ci.yml` and `nixos-reconcile.yml` are `workflow_dispatch`-only and `docs/CICD.md` still describes PR/push/schedule triggers. Either restore the triggers or rewrite `docs/CICD.md` to match.
+Status: **dropped** 2026-12-08 — NixOS CI removed (decision 2026-12-08).
 
 ## Revisit IPv6 as the Tailscale underlay
 Status: **idea** — blocked on the Jio ↔ OCI IPv6 path.
 `tailscale_ipv6_underlay` in `IaC/variables.tf` is `false` because that path silently drops full-size WireGuard packets (see `JOURNAL.md` 2026-11-19). If the ISP path changes, test with `tailscale ping --size 1300` from a Jio connection before flipping it.
 
 ## OCI Network Load Balancer + Gateway API
-Status: **idea** — plan written 2026-08-14 in `anywhere/docs/GATEWAY-NLB-PLAN.md`, predates the s145 control-plane migration; re-verify topology before acting.
+Status: **idea** — plan written 2026-08-14 in `anywhere/docs/GATEWAY-NLB-PLAN.md`, predates the 2026-12-08 restructure (s145 retired, three-server control plane); re-verify topology before acting.
 
 ## Read-only Kubernetes MCP viewer
 Status: **idea** — design draft in `anywhere/docs/MCP-VIEWER-PLAN.md` (2026-08-14), not approval to create credentials. A read-only `kubernetes-mcp-server` already runs on pro-darwin; decide whether the in-cluster variant is still wanted.

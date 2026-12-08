@@ -17,6 +17,7 @@ in
     ../../profiles/server.nix
     ../../profiles/tailscale.nix
     ../../profiles/k3s-server.nix
+    ../../profiles/nix-builder.nix
     ../../profiles/binary-cache.nix
     ./hardware-configuration.nix
     ./sops.nix

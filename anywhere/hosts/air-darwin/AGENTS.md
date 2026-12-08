@@ -22,7 +22,7 @@ Explain decisions here, not in the Nix files.
 | Timezone | `Asia/Calcutta` — same as pro-darwin. `/usr/share/zoneinfo` has both names, but `systemsetup -listtimezones` (what nix-darwin validates against) lists only `Asia/Calcutta` on macOS 27; `Asia/Kolkata` aborts activation at "configuring time..." before Homebrew, home-manager and the builder key run |
 | Nix flavor | Determinate Nix, via `determinate.darwinModules.default` |
 | SOPS key | `~/.config/sops/age/keys.txt` is the **`mark`** recipient — decrypts every fleet and IaC secret with the `sops` CLI; sops-nix is not wired in because the host has no secrets of its own |
-| SSH key | `~/.ssh/id_ed25519` (`duck@Ducks-MacBook-Air.local`), authorized on every fleet host by `profiles/base.nix` and used as the builder key |
+| SSH key | `~/.ssh/id_ed25519` (`duck@Ducks-MacBook-Air.local`), authorized on every fleet host by `profiles/base.nix`. The builder key is a separate `~/.ssh/nix-builder_ed25519`, copied to `/etc/nix/fleet-builder-key` and authorized only for `nix-daemon --stdio` on `nuc7i3`/`oracle-eu-arm1` (`profiles/nix-builder.nix`); not generated yet on this Mac |
 | Repository | `/Users/duck/Documents/reborn.nix/` |
 | Deploy | `sudo darwin-rebuild switch --flake .#air-darwin` |
 
@@ -30,9 +30,11 @@ Explain decisions here, not in the Nix files.
 
 The config was written for a reimaged machine. Before the first switch:
 
-1. Restore `~/.ssh/id_ed25519` (+ `.pub`), `~/.config/sops/age/keys.txt` and
-   `~/.kube/s145.yaml` from backup. Activation copies the SSH key to
-   `/etc/nix/fleet-builder-key` and fails if it is missing.
+1. Restore `~/.ssh/id_ed25519` (+ `.pub`) and `~/.config/sops/age/keys.txt`
+   from backup; write `~/.kube/homelab.yaml` with `just kubeconfig` (from
+   `anywhere/`). Activation copies `~/.ssh/nix-builder_ed25519` to
+   `/etc/nix/fleet-builder-key` when it exists; without it, builder offload
+   does not work.
 2. Install Determinate Nix: `curl -fsSL https://install.determinate.systems/nix | sh -s -- install`.
 3. Clone the repo, then from `anywhere/`:
 

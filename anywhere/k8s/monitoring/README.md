@@ -1,13 +1,14 @@
-# monitoring — kube-prometheus-stack (Flux)
+# monitoring — kube-prometheus-stack
 
 Host + Kubernetes metrics via the official
 [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack)
-chart (`88.1.5`).
+chart (`88.1.5`), installed by k3s's built-in helm-controller from
+[`helmchart.yaml`](helmchart.yaml) (`helm.cattle.io/v1` `HelmChart`, values inline in `valuesContent`).
 
 | Piece | Where |
 |-------|--------|
 | Manifests | this directory |
-| Flux Kustomization | [`../../clusters/s145/monitoring.yaml`](../../clusters/s145/monitoring.yaml) |
+| Apply | `just deploy monitoring` (from `anywhere/`) |
 | Grafana | https://g1.beijns.eu.org (`admin` / SOPS secret `grafana-admin`) |
 | Pin | Prometheus, Grafana, Alertmanager, Operator, kube-state-metrics → `oracle-in-arm1` |
 | DaemonSet | node-exporter on every node (incl. `tiny` micros; chart default tolerations) |
@@ -17,18 +18,21 @@ chart (`88.1.5`).
 | Source | Folder | How |
 |--------|--------|-----|
 | kube-prometheus mixins (k8s / nodes / PV) | default | Chart-bundled ConfigMaps (sidecar) |
-| Traefik Official Kubernetes ([17347](https://grafana.com/grafana/dashboards/17347) r9) | **Apps** | `grafana.dashboards` `gnetId` in `values.yaml` |
+| Traefik Official Kubernetes ([17347](https://grafana.com/grafana/dashboards/17347) r9) | **Apps** | `grafana.dashboards` `gnetId` in `helmchart.yaml` |
 | Cloudflare Tunnel ([24874](https://grafana.com/grafana/dashboards/24874) r4) | **Apps** | same |
 | Immich Overview ([22555](https://grafana.com/grafana/dashboards/22555) r1) | **Apps** | same |
 
-Garage has no Prometheus grafana.com dashboard (upstream ships Elasticsearch-oriented JSON only) — use Explore on `garage_*` or a custom board.
+Grafana needs egress to `grafana.com` once per pod start to fetch the Apps dashboards. Pin revisions in `helmchart.yaml` when bumping.
 
-Grafana needs egress to `grafana.com` once per pod start to fetch the Apps dashboards. Pin revisions in `values.yaml` when bumping.
+## Deploy
 
-## Reconcile (after review + push to `main`)
+The helm-controller installs chart CRDs only on first install. On a chart
+major bump, apply the new CRDs by hand before `just deploy monitoring`.
 
 ```bash
-flux reconcile kustomization monitoring -n flux-system --with-source
+just diff monitoring
+just deploy monitoring                      # state-changing
+kubectl -n monitoring get helmchart,jobs    # helm-install-* Job runs the upgrade
 kubectl -n monitoring get pods -o wide
 kubectl -n monitoring get pvc
 # Prom/Grafana/AM only on oracle-in-arm1; node-exporter on all Ready nodes
@@ -44,7 +48,6 @@ Disk SMART is host-level `services.smartd` via [`profiles/smartd.nix`](../../pro
 
 | Host | Status |
 |------|--------|
-| `s145` | Enabled (profile) |
 | `nuc7i3` | Enabled (profile) |
 | `rpi` | Skip (SD card exposes no SMART devices) |
 | `oracle-*` | Skip |
@@ -58,9 +61,7 @@ After Prometheus is healthy, enable out-of-box `/metrics` where supported and sc
 
 | App | Action |
 |-----|--------|
-| Immich | **Done** — `immich.metrics.enabled: true` (ServiceMonitor; Prometheus scrapes `:8081`/`:8082`) |
-| Garage | **Done** — PodMonitor on admin `:3903/metrics` |
-| Vaultwarden | Skip on `1.36.0` (no native metrics in this tag) |
-| cloudflared | **Done** — PodMonitor on `:2000/metrics` (DaemonSet) |
-| Traefik | **Done** — `metrics.prometheus` service + ServiceMonitor in `traefik.nix` (needs `deploy .#s145`) |
-| immich-public-proxy | Skip — no upstream metrics |
+| Immich | Parked app; its values set `immich.metrics.enabled: true` (ServiceMonitor on `:8081`/`:8082`) |
+| Vaultwarden | Parked app; skip on `1.36.0` (no native metrics in this tag) |
+| cloudflared | **Done** — PodMonitor on `:2000/metrics` |
+| Traefik | **Done** — `metrics.prometheus` service + ServiceMonitor in `traefik.nix` (on every k3s server) |

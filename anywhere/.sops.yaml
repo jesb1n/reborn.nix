@@ -13,8 +13,6 @@ keys:
   - &oracle_eu_micro1 age1dwkqee4rc5z8me08r32xcct8n0ah6suygrjme747y5g39a9lkusqx4cdhg
   - &oracle_eu_micro2 age1hq0wftuc9ysu4tk89ner2cnf59smhwa8ynwxt62fjll6m7fff43swkr6lg
   - &rpi age1grhrmmx3xkvv9vfe5jtl33w6fntvc0095q35xdt0n8pz4neqnyaspld9y2
-  - &s145_host age16039825yxfmxmgw6xd7ytd7p4zfpfuuv25czrpjsdlhcu3mrvursrxgl30
-  - &s145_cluster age1f0zkp89kxtfgwm5wrdg0mdhgks93snxprjwkjdzmjr04f5yzqalszr74x7
   - &oracle_in_arm age10dkz93nceehdwwp4dtyxl47fga0ct5tc92hhp3zuajn02fhvpqvsnxfzxp
   - &oracle_in_micro1 age1rz5zfz4yuz70lpetclegmspwt5n3fzj3h8r4vnqcpx5lpksujcmqv29rtr
   - &oracle_in_micro2 age1gxdphwe35wywsgwe3wydphz4ycpexmhkhkfvlqla2dxuq3nd3fzq9qnd20
@@ -49,12 +47,21 @@ creation_rules:
           - *mark
           - *oracle_in_micro2
 
+  # Shared by the k3s servers only (Traefik's Cloudflare DNS token).
+  - path_regex: secrets/k3s-servers/.*
+    key_groups:
+      - age:
+          - *pro_darwin
+          - *mark
+          - *oracle_in_arm
+          - *oracle_eu_arm1
+          - *rpi
+
   - path_regex: secrets/k3s/.*
     key_groups:
       - age:
           - *pro_darwin
           - *mark
-          - *s145_host
           - *oracle_eu_arm1
           - *oracle_eu_micro1
           - *oracle_eu_micro2
@@ -73,7 +80,6 @@ creation_rules:
           - *oracle_eu_micro1
           - *oracle_eu_micro2
           - *rpi
-          - *s145_host
           - *oracle_in_arm
           - *oracle_in_micro1
           - *oracle_in_micro2
@@ -100,28 +106,12 @@ creation_rules:
           - *mark
           - *rpi
 
-  - path_regex: secrets/s145/.*
-    key_groups:
-      - age:
-          - *pro_darwin
-          - *mark
-          - *s145_host
-
   - path_regex: k8s/immich/immich-secret.yaml
     encrypted_regex: "^(data|stringData)$"
     key_groups:
       - age:
           - *pro_darwin
           - *mark
-          - *s145_cluster
-
-  - path_regex: k8s/garage/garage-secret.yaml
-    encrypted_regex: "^(data|stringData)$"
-    key_groups:
-      - age:
-          - *pro_darwin
-          - *mark
-          - *s145_cluster
 
   - path_regex: k8s/cloudflared/tunnel-secret.yaml
     encrypted_regex: "^(data|stringData)$"
@@ -129,7 +119,6 @@ creation_rules:
       - age:
           - *pro_darwin
           - *mark
-          - *s145_cluster
 
   - path_regex: k8s/monitoring/grafana-secret.yaml
     encrypted_regex: "^(data|stringData)$"
@@ -137,20 +126,3 @@ creation_rules:
       - age:
           - *pro_darwin
           - *mark
-          - *s145_cluster
-
-  - path_regex: k8s/litellm/secret.yaml
-    encrypted_regex: "^(data|stringData)$"
-    key_groups:
-      - age:
-          - *pro_darwin
-          - *mark
-          - *s145_cluster
-
-  - path_regex: k8s/omniroute/secret.yaml
-    encrypted_regex: "^(data|stringData)$"
-    key_groups:
-      - age:
-          - *pro_darwin
-          - *mark
-          - *s145_cluster

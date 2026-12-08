@@ -59,10 +59,6 @@
       enable = true;
       enableDefaultConfig = false;
       includes = [ "~/.orbstack/ssh/config" ];
-      settings.s145 = {
-        HostName = "s145.panther-company.ts.net";
-        User = "duck";
-      };
     };
 
     direnv = {

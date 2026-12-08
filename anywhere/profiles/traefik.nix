@@ -1,27 +1,26 @@
-# hosts/s145/traefik.nix — Traefik ingress with Cloudflare DNS-01 ACME.
+# profiles/traefik.nix — Traefik ingress with Cloudflare DNS-01 ACME.
 #
-# Approach: extend the default Traefik HelmChart that ships with k3s by
+# Imported by profiles/k3s-server.nix, so every k3s server carries the same
+# files. Approach: extend the default Traefik HelmChart that ships with k3s by
 # dropping a HelmChartConfig and a backing Secret into k3s's auto-deploy
 # manifests dir (/var/lib/rancher/k3s/server/manifests/). No cert-manager.
 #
 # Files this module manages in that directory:
-#   * traefik-config.yaml          — static chart overrides (this module)
-#   * traefik-cloudflare-secret.yaml — rendered by sops-nix (hosts/s145/sops.nix)
+#   * traefik-config.yaml            — static chart overrides
+#   * traefik-cloudflare-secret.yaml — rendered by sops-nix from
+#     secrets/k3s-servers/secrets.yaml (servers + operator Macs only)
 #
 # Cloudflare token must be a *scoped* token with at least:
 #   Zone:DNS:Edit + Zone:Zone:Read for the relevant zones.
-{ lib, pkgs, ... }:
+{ config, lib, pkgs, ... }:
 
 let
-  clusterSecretsFile = ../../secrets/k3s/secrets.yaml;
+  clusterSecretsFile = ../secrets/k3s/secrets.yaml;
   hasClusterSecretsFile = builtins.pathExists clusterSecretsFile;
-  hostSecretsFile = ../../secrets/s145/secrets.yaml;
-  hasHostSecretsFile = builtins.pathExists hostSecretsFile;
+  serverSecretsFile = ../secrets/k3s-servers/secrets.yaml;
+  hasServerSecretsFile = builtins.pathExists serverSecretsFile;
 
-  # Note: Traefik v40+ requires CRDs via a separate traefik-crds chart.
-  # k3s manages this via its built-in traefik-crd addon, but the chart
-  # exceeds the 1MB Helm release secret limit, so it always crash-loops.
-  # The CRDs are already installed (25 CRDs) — the crash loop is harmless.
+  manifestsDir = "/var/lib/rancher/k3s/server/manifests";
 
   # Static (non-secret) HelmChartConfig. Lives in the Nix store so changes
   # flow through normal NixOS rebuilds.
@@ -33,12 +32,12 @@ let
       namespace: kube-system
     spec:
       valuesContent: |-
-        # ACME state lives in /data on local-path PVC; cannot be shared.
+        # ACME state lives in /data on a node-local (local-path) PVC, so
+        # Traefik runs as one replica pinned to one node.
         deployment:
           replicas: 1
-        # Pin Traefik to s145 so the PVC (and acme.json) survives there.
         nodeSelector:
-          kubernetes.io/hostname: s145
+          kubernetes.io/hostname: oracle-in-arm1
         persistence:
           enabled: true
           name: data
@@ -59,7 +58,7 @@ let
           - "--entryPoints.web.http.redirections.entryPoint.scheme=https"
           - "--entryPoints.web.http.redirections.entryPoint.permanent=true"
           # Disable read timeout — Traefik v2.11.2+ defaults to 60s which
-          # kills large Immich uploads (videos) mid-transfer.
+          # kills large uploads (Immich videos) mid-transfer.
           # See: https://github.com/immich-app/immich/discussions/8872
           - "--entryPoints.websecure.transport.respondingTimeouts.readTimeout=0s"
           - "--entryPoints.web.transport.respondingTimeouts.readTimeout=0s"
@@ -68,22 +67,42 @@ let
           - "--certificatesresolvers.cloudflare.acme.dnschallenge=true"
           - "--certificatesresolvers.cloudflare.acme.dnschallenge.provider=cloudflare"
           - "--certificatesresolvers.cloudflare.acme.dnschallenge.resolvers=1.1.1.1:53,8.8.8.8:53"
-        # Prometheus metrics for kube-prometheus-stack (ServiceMonitor CRDs present).
+        # Metrics endpoint only. The ServiceMonitor needs the Prometheus
+        # Operator CRDs; enable it again once monitoring is reinstalled, or
+        # the chart install fails.
         metrics:
           prometheus:
             service:
               enabled: true
-            serviceMonitor:
-              enabled: true
   '';
 in
 {
-  # Wire the manifest into k3s only when all the inputs it needs exist;
-  # otherwise the cluster won't be enabled in the first place.
-  config = lib.mkIf (hasClusterSecretsFile && hasHostSecretsFile) {
+  config = lib.mkIf (hasClusterSecretsFile && hasServerSecretsFile) {
     systemd.tmpfiles.rules = [
-      "d /var/lib/rancher/k3s/server/manifests 0755 root root -"
-      "L+ /var/lib/rancher/k3s/server/manifests/traefik-config.yaml - - - - ${traefikChartConfig}"
+      "d ${manifestsDir} 0755 root root -"
+      "L+ ${manifestsDir}/traefik-config.yaml - - - - ${traefikChartConfig}"
     ];
+
+    # Scoped Cloudflare API token, consumed by Traefik's ACME DNS-01 challenge.
+    sops.secrets."cloudflare-dns-api-token".sopsFile = serverSecretsFile;
+
+    # Rendered straight into k3s's auto-deploy manifests dir so the token
+    # never lives on disk as plain text outside root-only files.
+    sops.templates."traefik-cloudflare-secret.yaml" = {
+      path = "${manifestsDir}/traefik-cloudflare-secret.yaml";
+      mode = "0600";
+      owner = "root";
+      group = "root";
+      content = ''
+        apiVersion: v1
+        kind: Secret
+        metadata:
+          name: traefik-cloudflare
+          namespace: kube-system
+        type: Opaque
+        stringData:
+          CF_DNS_API_TOKEN: ${config.sops.placeholder."cloudflare-dns-api-token"}
+      '';
+    };
   };
 }

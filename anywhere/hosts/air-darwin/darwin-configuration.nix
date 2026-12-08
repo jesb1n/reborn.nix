@@ -7,7 +7,7 @@
     distributedBuilds = true;
     buildMachines = [
       {
-        hostName = "s145";
+        hostName = "nuc7i3";
         sshUser = "duck";
         protocol = "ssh-ng";
         sshKey = "/etc/nix/fleet-builder-key";
@@ -28,9 +28,9 @@
   };
 
   programs.ssh.knownHosts = {
-    s145 = {
-      hostNames = [ "s145" "s145.panther-company.ts.net" "100.69.231.117" ];
-      publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIP4if+UQEgOtJ2/1hykw2vRtQ8vXj5qgZf5Tl+P7zSe/";
+    nuc7i3 = {
+      hostNames = [ "nuc7i3" "100.119.33.56" ];
+      publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIClVAFhDx8/JTVtA1kVhPAOOdC96f3w7CAvd9ZsAYW4r";
     };
     oracle-eu-arm1 = {
       hostNames = [ "oracle-eu-arm1" "100.84.230.4" ];
@@ -38,8 +38,14 @@
     };
   };
 
+  # Dedicated builder key, authorized only for `nix-daemon --stdio` on the
+  # builder hosts (profiles/nix-builder.nix). Generate it once with
+  # `ssh-keygen -t ed25519 -N "" -f ~/.ssh/nix-builder_ed25519` and add the
+  # .pub to that profile.
   system.activationScripts.postActivation.text = ''
-    install -m 600 -o root -g wheel /Users/duck/.ssh/id_ed25519 /etc/nix/fleet-builder-key
+    if [ -f /Users/duck/.ssh/nix-builder_ed25519 ]; then
+      install -m 600 -o root -g wheel /Users/duck/.ssh/nix-builder_ed25519 /etc/nix/fleet-builder-key
+    fi
   '';
 
   networking = {

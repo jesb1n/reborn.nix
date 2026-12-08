@@ -17,7 +17,10 @@ let
   initServerAddr = "https://100.117.227.112:6443";
 in
 {
-  imports = [ ./k3s-cni.nix ];
+  imports = [
+    ./k3s-cni.nix
+    ./traefik.nix
+  ];
 
   services.k3s = lib.mkIf hasClusterSecretsFile {
     enable = true;

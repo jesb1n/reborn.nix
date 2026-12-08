@@ -8,17 +8,22 @@ checks for the systems defined in `anywhere/flake.nix`. Run commands from
 
 - Review `git status --short` and the relevant diff before every operation.
 - Use deploy-rs for routine NixOS updates; do not use `nixos-anywhere`.
-- Deploy workers first and `s145` last for fleet-wide changes.
+- Deploy canaries first, then workers; deploy the three k3s servers one at a
+  time so etcd keeps quorum.
 - Keep at least one known-good generation until the cluster is stable.
 - Never write decrypted SOPS data to the repository.
 
 ## Daily health checks
 
 ```bash
-ssh duck@s145 'sudo k3s kubectl get nodes -o wide'
-ssh duck@s145 'sudo k3s kubectl get pods -A'
-ssh duck@s145 'systemctl is-system-running; systemctl --failed'
+../.claude/skills/fleet-health/scripts/fleet-health.sh   # read-only snapshot: nodes, pods, hosts
+kubectl get nodes -o wide                              # KUBECONFIG=~/.kube/homelab.yaml via direnv
+kubectl get pods -A
+ssh duck@oracle-in-arm1 'systemctl is-system-running; systemctl --failed'
 ```
+
+If `~/.kube/homelab.yaml` is missing or stale, `just kubeconfig` rewrites it
+from `oracle-in-arm1`.
 
 Check a worker when investigating a node-specific problem:
 
@@ -50,12 +55,13 @@ nix eval .#deploy.nodes.oracle-in-micro2.remoteBuild  # false
 nix eval .#deploy.nodes.oracle-in-arm1.remoteBuild    # false
 nix eval .#deploy.nodes.rpi.remoteBuild               # false
 nix eval .#deploy.nodes.oracle-eu-arm1.remoteBuild    # true (is the aarch64 builder)
+nix eval .#deploy.nodes.nuc7i3.remoteBuild            # true (is the x86_64 builder)
 ```
 
 From `pro-darwin`, verify the relevant distributed builder before deploying:
 
 ```bash
-nix store info --store 'ssh-ng://duck@s145'            # x86_64 builder
+nix store info --store 'ssh-ng://duck@nuc7i3'          # x86_64 builder
 nix store info --store 'ssh-ng://duck@oracle-eu-arm1'  # aarch64 builder
 nix config show | grep '^builders ='
 cat /etc/nix/machines
@@ -65,11 +71,15 @@ Both should report `Trusted: 1`. If offload fails with "Host key verification
 failed", the system-wide `/etc/ssh/ssh_known_hosts` is missing an entry — the
 nix-daemon runs as root and does not read your `~/.ssh/known_hosts`. Fix it in
 `programs.ssh.knownHosts` in `hosts/pro-darwin/darwin-configuration.nix`, not by
-sshing manually to accept the key.
+sshing manually to accept the key. The daemon authenticates with
+`/etc/nix/fleet-builder-key` (copied from `~/.ssh/nix-builder_ed25519`), which
+builder hosts accept only for `nix-daemon --stdio` (`profiles/nix-builder.nix`).
 
-The four micros use `remoteBuild = false` and build on `s145`; `oracle-in-arm1`
+The four micros use `remoteBuild = false` and build on `nuc7i3`; `oracle-in-arm1`
 and `rpi` use `remoteBuild = false` and build on `oracle-eu-arm1`. The two
-builder hosts and `nuc7i3` build on themselves.
+builder hosts build on themselves. While `nuc7i3` is offline, deploy micros with
+`nix develop -c deploy --remote-build .#<micro>` so each builds itself (the
+first build compiles deploy-rs's activation helper; slow on 1 GB, then cached).
 
 ## Deploy NixOS
 
@@ -87,20 +97,25 @@ nix develop -c deploy --targets \
   .#oracle-in-micro1 .#oracle-in-micro2
 ```
 
-A safe order for input or shared-profile updates is:
+A safe order for input or shared-profile updates (`nix eval --json .#fleet`
+gives the same order):
 
-1. Tiny workers: `oracle-eu-micro2`, `oracle-eu-micro1`,
-   `oracle-in-micro2`, `oracle-in-micro1`
-2. Other agents: `nuc7i3`, `rpi`, `oracle-eu-arm1`, `oracle-in-arm1`
-3. Control plane: `s145`
+1. x86 canary: `oracle-eu-micro2`
+2. arm canary: `oracle-eu-arm1` (a k3s server)
+3. Remaining micros: `oracle-eu-micro1`, `oracle-in-micro1`, `oracle-in-micro2`
+4. Remaining servers, **one at a time**: `oracle-in-arm1`, then `rpi`
+5. `nuc7i3` (when online)
+
+Never take two of the three servers (`oracle-in-arm1`, `oracle-eu-arm1`, `rpi`)
+down at once: etcd loses quorum. Wait for each to be `Ready` before the next.
 
 After each batch, verify the target generation and cluster health:
 
 ```bash
 ssh duck@oracle-eu-micro2 \
   'readlink -f /run/current-system; systemctl is-system-running; systemctl --failed'
-ssh duck@s145 'sudo k3s kubectl get nodes -o wide'
-ssh duck@s145 'sudo k3s kubectl get pods -A'
+kubectl get nodes -o wide
+kubectl get pods -A
 ```
 
 Deploy-rs success ends with activation and deployment confirmation. Treat an
@@ -183,32 +198,22 @@ Re-key every affected shared or host file after changing `.sops.yaml`. Only
 public `age1...` recipients and encrypted SOPS files belong in Git. Never copy
 a host private key into another host's directory.
 
-## Kubernetes and Flux
+## Kubernetes apps
 
-Flux-owned resources are registered in `clusters/s145/`. Validate an app
-locally, then commit and push through the normal Git workflow before requesting
-a reconciliation:
+Nothing in the cluster watches Git: apps under `k8s/` are applied from a Mac
+with the `justfile` recipes, and drift is not reverted.
 
 ```bash
-kubectl kustomize k8s/immich
-flux get kustomizations -n flux-system
-flux reconcile kustomization immich -n flux-system --with-source
+just render cloudflared  # offline render
+just diff cloudflared    # read-only diff against the live cluster (secrets excluded)
+just deploy cloudflared  # state-changing: sops-decrypt *secret.yaml into kubectl apply, then kubectl apply -k
+just deploy-all          # monitoring, then cloudflared
 ```
 
-Reconciliation changes the live cluster. Do not use `kubectl apply` as a
-shortcut for a Flux-owned app, because Flux will restore the Git state.
-
-For a manual-only directory, follow its README and inspect a client-side dry
-run before applying:
+`just deploy` changes the live cluster; commit the change too so the repo
+matches. Check workloads after any cluster change:
 
 ```bash
-kubectl apply --dry-run=client -f k8s/<manual-app>/
-```
-
-Check Flux and workloads after any cluster change:
-
-```bash
-flux get kustomizations -n flux-system
 kubectl get pods -A
 kubectl get events -A --sort-by=.lastTimestamp
 ```
@@ -221,10 +226,7 @@ restore it after registration or cluster reconstruction:
 
 ```bash
 kubectl get nodes -o custom-columns=NAME:.metadata.name,TAINTS:.spec.taints
-kubectl taint node oracle-eu-micro1 tiny=true:NoSchedule --overwrite
-kubectl taint node oracle-eu-micro2 tiny=true:NoSchedule --overwrite
-kubectl taint node oracle-in-micro1 tiny=true:NoSchedule --overwrite
-kubectl taint node oracle-in-micro2 tiny=true:NoSchedule --overwrite
+just taint-tiny          # re-applies tiny=true:NoSchedule to all four micros
 ```
 
 Only workloads designed for these nodes should tolerate that taint.

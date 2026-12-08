@@ -13,6 +13,7 @@ in
     ../../profiles/server.nix
     ../../profiles/tailscale.nix
     ../../profiles/k3s-agent.nix
+    ../../profiles/nix-builder.nix
     ../../profiles/smartd.nix
     ./disko-config.nix
     ./sops.nix
@@ -57,7 +58,8 @@ in
   services = {
     fstrim.enable = true;
     # Pinned to match the Asianet router's static UDP forward
-    # (41642 -> 192.168.1.41); see s145 for the rationale.
+    # (41642 -> 192.168.1.41), so peers can reach this host directly through
+    # the home NAT instead of relaying via DERP.
     tailscale.port = 41642;
     tailscale.extraUpFlags = lib.mkIf hasTailscaleSecretsFile [
       "--hostname=nuc7i3"

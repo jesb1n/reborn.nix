@@ -4,7 +4,6 @@
   fleet,
   nixosConfigurations,
   deploy,
-  ciDeploy,
   nixosRaspberrypi,
 }:
 
@@ -14,10 +13,9 @@ let
   # Hosts registered as distributed Nix builders on pro-darwin, one per Linux
   # architecture. Mirrors environment.etc."nix/machines" in
   # hosts/pro-darwin/darwin-configuration.nix.
-  builderHosts = [ "s145" "oracle-eu-arm1" ];
+  builderHosts = [ "oracle-eu-arm1" "nuc7i3" ];
   configurationHosts = builtins.attrNames nixosConfigurations;
   deployHosts = builtins.attrNames deploy.nodes;
-  ciDeployHosts = builtins.attrNames ciDeploy.nodes;
 
   # rpi's vendor kernel is only on nixos-raspberrypi.cachix.org for the
   # nixpkgs revision pinned in THAT flake's own flake.lock. A plain
@@ -40,7 +38,6 @@ let
       metadata = fleet.${host};
       config = nixosConfigurations.${host}.config;
       deployNode = deploy.nodes.${host};
-      ciDeployNode = ciDeploy.nodes.${host};
       operatorKeys = config.users.users.duck.openssh.authorizedKeys.keys;
     in
     [
@@ -106,41 +103,21 @@ let
       (check host "interactive fastConnection must match fleet metadata"
         (deployNode.fastConnection == metadata.fastConnection))
 
-      (check host "CI deploy hostname must match fleet identity"
-        (ciDeployNode.hostname == host))
-      (check host "CI deploy SSH user must be duck"
-        (ciDeployNode.sshUser == "duck"))
-      (check host "CI deploy activation user must be root"
-        (ciDeployNode.profiles.system.user == "root"))
-      (check host "CI deploy activation timeout must match fleet metadata"
-        (ciDeployNode.activationTimeout == metadata.activationTimeout))
-      (check host "CI deploy confirmation timeout must match fleet metadata"
-        (ciDeployNode.confirmTimeout == metadata.confirmTimeout))
-      (check host "CI deploy must never build on a fleet host"
-        (ciDeployNode.remoteBuild == false))
-      (check host "CI fastConnection must match fleet metadata"
-        (ciDeployNode.fastConnection == metadata.fastConnection))
-      (check host "interactive and CI deploys must use the same activation package"
-        (toString deployNode.profiles.system.path == toString ciDeployNode.profiles.system.path))
     ]) fleetHosts;
 
   inventoryChecks = [
     {
       assertion =
         fleetHosts == builtins.filter (host: host != "travelmate") configurationHosts;
-      message = "nixosConfigurations must contain the nine fleet hosts plus standalone travelmate";
+      message = "nixosConfigurations must contain the eight fleet hosts plus standalone travelmate";
     }
     {
       assertion = fleetHosts == deployHosts;
-      message = "deploy.nodes must contain exactly the nine fleet hosts";
+      message = "deploy.nodes must contain exactly the eight fleet hosts";
     }
     {
-      assertion = fleetHosts == ciDeployHosts;
-      message = "ciDeploy.nodes must contain exactly the nine fleet hosts";
-    }
-    {
-      assertion = builtins.length fleetHosts == 9;
-      message = "fleet inventory must contain exactly nine hosts";
+      assertion = builtins.length fleetHosts == 8;
+      message = "fleet inventory must contain exactly eight hosts";
     }
     {
       assertion = rpiLockedNixpkgsRev == rpiUpstreamNixpkgsRev;

@@ -49,3 +49,49 @@ Append-only. One `## YYYY-MM-DD: title` per decision with context, options, choi
 **Decision.** (c), chosen by the user. `oracle-in-arm1` bootstraps (`clusterInit`); the other servers and all agents register through its Tailscale IP. etcd runs with `heartbeat-interval=500` and `election-timeout=5000` because peers span Mumbai, Frankfurt and home over Tailscale. rpi's Pi-hole is removed to free it for the control plane. rpi was flagged as a weak member (SD-card store, Wi-Fi only, under-voltage reports) and kept at the user's request.
 
 **Consequences.** Survives losing any one server. Fresh cluster: Flux rebuilds apps from Git; the s145 SQLite state is not migrated. Apps pinned to s145 stay down until re-pinned or s145 returns. `scripts/fleet-reconcile` assumes one server and refuses the inventory until reworked. Traefik's NixOS-delivered config still targets s145 only. Home/tailnet DNS must move off rpi before it is deployed.
+
+## 2026-12-08: Push-based cluster deploys instead of Flux
+
+**Context.** The cluster was rebuilt as a fresh three-server k3s cluster; Flux had not been bootstrapped on it. One operator, a handful of apps, and every Flux registration needed a commit, a push to `main`, an in-cluster age key and a dependency graph. A comparable homelab (`rithviknishad/systems.nix`) runs without GitOps.
+
+**Options.** (a) Re-bootstrap Flux as before. (b) Push from the Mac: `kubectl apply -k` per app wrapped in a `justfile`, Helm charts through k3s's built-in helm-controller (`HelmChart`), sops secrets decrypted only in the pipe at apply time.
+
+**Decision.** (b), chosen by the user. `anywhere/operator/` and `anywhere/clusters/` deleted; monitoring's HelmRelease converted to a `HelmChart`; in-cluster secrets re-keyed to `pro_darwin` + `mark` (the `s145_cluster` recipient is gone); `just` replaces `flux` in the dev shell.
+
+**Consequences.** Nothing extra runs in the cluster and no key for Git or sops lives there. Changes go live only when applied; drift is not corrected. The helm-controller installs chart CRDs only on first install, so chart major bumps need their CRDs applied by hand.
+
+## 2026-12-08: Remove the NixOS CI release/reconcile pipeline
+
+**Context.** `nixos-ci.yml` + `nixos-reconcile.yml` (`scripts/fleet-release`, `scripts/fleet-reconcile`, `ciDeploy`) had been `workflow_dispatch`-only for weeks and assumed a single k3s server, so they refused the new inventory.
+
+**Options.** (a) Rework them for several servers. (b) Keep only eval checks in CI. (c) Remove all NixOS CI.
+
+**Decision.** (c), chosen by the user. deploy-rs from a Mac is the only rollout path; `nix-cache-keys.yml` and the IaC workflows remain.
+
+**Consequences.** Less code and no second deploy topology to keep in sync. No CI gate on Nix changes — `nix flake check` / the fleet invariants are run locally before deploying.
+
+## 2026-12-08: Retire s145; nuc7i3 becomes the x86_64 builder
+
+**Context.** s145's root NVMe fails under sustained I/O (journal 2026-11-22 to 24); the control plane already moved off it.
+
+**Decision.** Remove s145 from the repo entirely (fleet 9 → 8 hosts). nuc7i3 replaces it as the x86_64 distributed builder; until nuc7i3 is back online the micros build themselves (`deploy --remote-build`). Its secrets recipient was dropped from the shared k3s/Tailscale files.
+
+**Consequences.** No large disk anywhere in the fleet: Immich and Vaultwarden wait for a storage design. Its salvage (`/Users/duck/s145-salvage/` on air-darwin) remains the only copy of its data.
+
+## 2026-12-08: Dedicated, command-restricted Nix builder key
+
+**Context.** `/etc/nix/fleet-builder-key` was a copy of `~/.ssh/id_ed25519`, which no host authorized any more (interactive SSH moved to a 1Password-held key), so every offloaded build failed.
+
+**Options.** (a) Authorize the old personal key fleet-wide. (b) A dedicated key per Mac, authorized only on builder hosts and only for `nix-daemon --stdio`.
+
+**Decision.** (b): `~/.ssh/nix-builder_ed25519` copied to `/etc/nix/fleet-builder-key` by each Mac's postActivation; `profiles/nix-builder.nix` adds it with `restrict,command="…/nix-daemon --stdio"`.
+
+**Consequences.** A leaked builder key can only submit builds, not log in. Personal and build credentials rotate independently. air-darwin needs its own key generated and added.
+
+## 2026-12-08: Remove Garage, omniroute, immich-public-proxy, litellm and Pi-hole
+
+**Context.** Cleanup of the restructured homelab: remove what no longer has a purpose.
+
+**Decision.** Garage removed (OpenTofu state is in R2; its data was empty and its layout broken). omniroute, immich-public-proxy, litellm and Pi-hole removed at the user's request. Immich stays in the repo, parked.
+
+**Consequences.** Fewer apps, secrets and sops rules. Re-adding any of them starts from git history.

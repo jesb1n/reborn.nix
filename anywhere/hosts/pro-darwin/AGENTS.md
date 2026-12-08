@@ -70,7 +70,7 @@ nix-darwin ≥ 26.05 executes only `system.activationScripts.{preActivation,extr
 
 - **Default browser:** set by hand in System Settings. `defaultbrowser` activation and PlistBuddy edits of `com.apple.launchservices.secure.plist` both broke things — don't reintroduce.
 - **Maccy prefs:** sandboxed (`~/Library/Containers/org.p0deje.Maccy/`); `CustomUserPreferences` aborts activation and root `defaults write` hits the wrong domain. Set once from a terminal: `defaults write org.p0deje.Maccy clipboardCheckInterval -float 0.1`.
-- **Claude Code MCP servers** (`~/.claude.json`): `github` → `/etc/profiles/per-user/jesbin/bin/github-mcp` (home.nix wrapper; reads a fine-grained PAT via `op read op://Private/GitHub MCP/token`, override `GITHUB_MCP_OP_REF`; needs 1Password CLI integration enabled); `kubernetes` → Homebrew `kubernetes-mcp-server` with `~/.config/kubernetes-mcp-server/config.toml` pinning `kubeconfig = ~/.kube/s145.yaml`, `read_only = true` — it must never fall back to `~/.kube/config` (GKE work contexts).
+- **Claude Code MCP servers** (`~/.claude.json`): `github` → `/etc/profiles/per-user/jesbin/bin/github-mcp` (home.nix wrapper; reads a fine-grained PAT via `op read op://Private/GitHub MCP/token`, override `GITHUB_MCP_OP_REF`; needs 1Password CLI integration enabled); `kubernetes` → Homebrew `kubernetes-mcp-server` with `~/.config/kubernetes-mcp-server/config.toml` pinning `kubeconfig = ~/.kube/homelab.yaml`, `read_only = true` — it must never fall back to `~/.kube/config` (GKE work contexts).
 
 ## Networking
 

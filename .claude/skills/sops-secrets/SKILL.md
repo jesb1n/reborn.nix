@@ -29,7 +29,8 @@ user's confirmation.
 |---|---|---|---|
 | Host secret | `anywhere/secrets/<host>/secrets.yaml` | `pro_darwin`, `mark`, that host | `anywhere/.sops.yaml` |
 | Shared fleet secret | `anywhere/secrets/{k3s,tailscale}/secrets.yaml` | `pro_darwin`, `mark`, every host | `anywhere/.sops.yaml` |
-| Kubernetes Secret | `anywhere/k8s/<app>/*secret.yaml` | `pro_darwin`, `mark`, `s145_cluster` | `anywhere/.sops.yaml`, one rule per file |
+| Server-only secret | `anywhere/secrets/k3s-servers/secrets.yaml` (Traefik's Cloudflare token) | `pro_darwin`, `mark`, the k3s servers | `anywhere/.sops.yaml` |
+| Kubernetes Secret | `anywhere/k8s/<app>/*secret.yaml` | `pro_darwin`, `mark` | `anywhere/.sops.yaml`, one rule per file |
 | IaC | `IaC/<env>.tfvars`, `IaC/secrets/<env>.env` | `mark`, `pro_darwin` | `IaC/.sops.yaml` |
 
 sops matches `path_regex` against the path relative to the `.sops.yaml` it
@@ -40,9 +41,9 @@ relative paths and the rule lookup behaves as written.
 
 ```bash
 sops -d secrets/k3s/secrets.yaml > /dev/null && echo decrypts          # can this machine read it?
-sops -d --output-type json secrets/s145/secrets.yaml | jq 'keys'        # key names only
+sops -d --output-type json secrets/<host>/secrets.yaml | jq 'keys'      # key names only
 sops -d --output-type json k8s/<app>/secret.yaml | jq '.stringData | keys'
-sops filestatus secrets/s145/secrets.yaml                               # {"encrypted":true}
+sops filestatus secrets/<host>/secrets.yaml                             # {"encrypted":true}
 grep -c 'recipient:' secrets/k3s/secrets.yaml                           # how many recipients
 ```
 
@@ -70,7 +71,7 @@ jq -Rs 'rtrimstr("\n")' < /path/to/value-file \
 1. Add a rule to `anywhere/.sops.yaml`, copying an existing k8s entry. Each
    secret file needs its own rule with
    `encrypted_regex: "^(data|stringData)$"`, so that metadata stays readable
-   and Flux can still parse the manifest. Without a matching rule sops falls
+   and kustomize/kubectl tooling can still parse the manifest. Without a matching rule sops falls
    through and refuses, or worse, encrypts the whole document.
 2. Name the file so it ends in `secret.yaml`; the pre-commit guard and its
    formatter exclusions key on that.
@@ -89,9 +90,12 @@ jq -Rs 'rtrimstr("\n")' < /path/to/value-file \
    a command substitution never prints.
 4. Check the result: `head -12 k8s/<app>/secret.yaml` should show readable
    `metadata` and `ENC[...]` values, and
-   `grep -c recipient k8s/<app>/secret.yaml` should be 3.
-5. List it in the app's `kustomization.yaml` and make sure the Flux
-   registration has the `decryption` block (see the k8s-app skill).
+   `grep -c recipient k8s/<app>/secret.yaml` should be 2.
+5. Do **not** list it in the app's `kustomization.yaml`. Nothing in the
+   cluster can decrypt it; `just deploy <app>` (from `anywhere/`) decrypts
+   every `k8s/<app>/*secret.yaml` on the Mac straight into
+   `kubectl apply -f -` before applying the kustomization. Applying it is a
+   cluster change and needs confirmation.
 
 ## Add a host secret
 
@@ -136,7 +140,7 @@ copy.
 | `no matching creation rules found` | Path does not match a `path_regex`; wrong working directory, or the rule is missing |
 | `failed to get the data key` / `no identity matched` | `SOPS_AGE_KEY_FILE` unset, or this machine's key is not a recipient of that file |
 | `MAC mismatch` | The file was edited outside sops (formatter, merge, manual edit). Restore it from Git; do not use `--ignore-mac` to paper over it |
-| Flux: `Secret ... is SOPS encrypted` / decryption failed | Registration lacks the `decryption` block, or the file is not encrypted to `s145_cluster` |
+| `kubectl apply -k` fails on a `sops:` field / `ENC[...]` values in a live Secret | The secret file was listed in `kustomization.yaml`; remove it there and let `just deploy` apply it decrypted |
 | Host activation: secret not found | Not declared in `sops.nix`, host key not a recipient, or `updatekeys` was not run |
 | pre-commit `sops-encrypted` fails | A file matching the secret patterns has no `sops:` metadata, meaning it is plaintext. Do not commit; encrypt it |
 

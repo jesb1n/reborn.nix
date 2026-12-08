@@ -1,15 +1,15 @@
 # Architecture
 
-This repository manages a hybrid personal infrastructure platform. OCI supplies disposable compute in two regions, on-premises machines supply the control plane and durable storage, and Tailscale joins every node into one private network.
+This repository manages a hybrid personal infrastructure platform. OCI supplies compute in two regions (and two of the three k3s control-plane servers), on-premises machines supply a Raspberry Pi server and an x86 builder, and Tailscale joins every node into one private network. `s145`, the former single control plane and storage host, was retired on 2026-12-08.
 
 ## Layers
 
 ```text
 ┌─────────────────────────────────────────────────────────────┐
-│ Operator: pro-darwin                                        │
-│ OpenTofu · Nix · deploy-rs · SOPS · kubectl · Flux          │
+│ Operator: pro-darwin / air-darwin                           │
+│ OpenTofu · Nix · deploy-rs · SOPS · kubectl · just          │
 └───────────────┬─────────────────────────────────────────────┘
-                │ Git, OCI API, SSH, Tailscale, Kubernetes API
+                │ OCI API, SSH, Tailscale, Kubernetes API
 ┌───────────────▼─────────────────────────────────────────────┐
 │ Provisioning: IaC/                                          │
 │ OCI VCNs, subnets, gateways, security lists, public IPs, VMs│
@@ -21,8 +21,8 @@ This repository manages a hybrid personal infrastructure platform. OCI supplies 
 └───────────────┬─────────────────────────────────────────────┘
                 │ k3s over tailscale0
 ┌───────────────▼─────────────────────────────────────────────┐
-│ Cluster: s145 control plane                                 │
-│ Flux Operator · Traefik · Cloudflare Tunnel · applications  │
+│ Cluster: 3 embedded-etcd servers + agents                   │
+│ Traefik · Cloudflare Tunnel · applications (just deploy)    │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -30,18 +30,20 @@ This repository manages a hybrid personal infrastructure platform. OCI supplies 
 
 | Host | Platform | Architecture | Cluster role | Operational role |
 | --- | --- | --- | --- | --- |
-| `s145` | Home server | x86_64 | k3s server | Control plane, primary local-path storage, Traefik, Garage endpoint, and distributed x86_64 builder |
-| `nuc7i3` | Intel NUC | x86_64 | agent | On-prem worker |
-| `oracle-eu-arm1` | OCI A1.Flex | aarch64 | agent | General worker and Hermes Agent |
+| `oracle-in-arm1` | OCI A1.Flex | aarch64 | server (`clusterInit`) | Registration endpoint for agents and joining servers, Traefik, monitoring |
+| `oracle-eu-arm1` | OCI A1.Flex | aarch64 | server | Distributed aarch64 builder, `nix-serve` ARM binary cache |
+| `rpi` | Raspberry Pi 4 (Wi-Fi, SD card) | aarch64 | server | On-prem control-plane member |
 | `oracle-eu-micro1` | OCI E2.1.Micro | x86_64 | tiny agent | Low-memory Europe worker |
-| `oracle-eu-micro2` | OCI E2.1.Micro | x86_64 | tiny agent | Low-memory Europe worker |
-| `oracle-in-arm1` | OCI A1.Flex | aarch64 | agent | General worker and monitoring host |
+| `oracle-eu-micro2` | OCI E2.1.Micro | x86_64 | tiny agent | Low-memory Europe worker, x86 deploy canary |
 | `oracle-in-micro1` | OCI E2.1.Micro | x86_64 | tiny agent | Low-memory India worker |
 | `oracle-in-micro2` | OCI E2.1.Micro | x86_64 | tiny agent | Low-memory India worker |
-| `rpi` | Raspberry Pi 4 | aarch64 | agent | On-prem ARM worker |
+| `nuc7i3` | Intel NUC | x86_64 | agent | Distributed x86_64 builder; currently offline and not joined |
 | `pro-darwin` | Apple Silicon Mac | aarch64-darwin | none | Operator workstation managed by nix-darwin/home-manager |
+| `air-darwin` | Apple Silicon Mac | aarch64-darwin | none | Second operator workstation; holds the `mark` age key |
 
-`anywhere/flake.nix` is authoritative for systems, deploy targets, and build placement. Two distributed builders are registered on `pro-darwin`, one per Linux architecture: `s145` (x86_64-linux) and `oracle-eu-arm1` (aarch64-linux). The four micro targets, `oracle-in-arm1`, and `rpi` use `remoteBuild = false` and have their closures delegated from `pro-darwin` to the matching builder. The two builder hosts themselves and `nuc7i3` build on the target.
+`travelmate` is a standalone Plasma laptop configuration outside the fleet.
+
+`anywhere/lib/fleet.nix` is authoritative for systems, roles, deploy order, and build placement. Two distributed builders are registered on both Macs, one per Linux architecture: `nuc7i3` (x86_64-linux) and `oracle-eu-arm1` (aarch64-linux). The Macs' nix-daemons connect as root with `/etc/nix/fleet-builder-key`, a dedicated key that builder hosts authorize only for `nix-daemon --stdio` (`profiles/nix-builder.nix`). The four micro targets, `oracle-in-arm1`, and `rpi` use `remoteBuild = false` and have their closures built on the matching builder; the two builder hosts build on themselves. While `nuc7i3` is offline, micros are deployed with `deploy --remote-build` and build on themselves.
 
 ## OCI Provisioning
 
@@ -60,16 +62,14 @@ The OCI provider reads an OCI CLI SecurityToken profile selected by `config_file
 
 ### OpenTofu state
 
-`IaC/backend.tf` uses the S3 backend with bucket `tofu-backend` and the Garage endpoint at `http://100.69.231.117:31900`. The Makefile selects one key per environment during `init`. Reaching the endpoint requires Tailscale and valid S3 credentials from the encrypted `IaC/secrets/<environment>.env` file.
-
-This creates an important dependency: Garage and `s145` must be reachable before normal state operations. Keep independent state backups before Garage layout changes.
+`IaC/backend.tf` uses the S3 backend against Cloudflare R2 (bucket `tofu-backend`) with native `use_lockfile` locking. The Makefile selects one key per environment during `init` and injects the R2 credentials from the encrypted `IaC/secrets/<environment>.env` file. No Tailscale connection is needed for state operations.
 
 ### SOPS
 
 - IaC tfvars and backend environment files are encrypted and decrypted in memory.
 - NixOS secrets are declared per host and materialized under `/run/secrets` during activation.
-- Shared k3s and Tailscale secrets include recipients for all consuming hosts.
-- Flux decrypts selected Kubernetes secrets with `Secret/flux-system/sops-age`.
+- Shared k3s and Tailscale secrets include recipients for all consuming hosts; `secrets/k3s-servers/` (Traefik's Cloudflare token) only the three servers.
+- In-cluster Kubernetes secrets (`anywhere/k8s/<app>/*secret.yaml`) are encrypted to the operator keys (`pro_darwin`, `mark`) only and decrypted on the Mac by `just deploy`; nothing in the cluster holds an age key.
 - Public `age1...` recipients may be committed; age private keys must not be committed or copied into general archives.
 
 ## NixOS Composition
@@ -81,61 +81,57 @@ Shared behavior lives in `anywhere/profiles/`:
 | `base.nix` | User, SSH keys, Nix settings, packages, and garbage collection |
 | `server.nix` | Boot defaults, SSH hardening, firewall, and server baseline |
 | `tailscale.nix` | Tailnet membership and firewall integration |
-| `k3s-server.nix` | `s145` server flags and control-plane configuration |
-| `k3s-agent.nix` | Agent connection to `https://100.69.231.117:6443` over Tailscale |
+| `k3s-server.nix` | Embedded-etcd server flags; `clusterInit` on `oracle-in-arm1`, others join via its Tailscale IP |
+| `k3s-agent.nix` | Agent connection to `https://100.117.227.112:6443` over Tailscale |
 | `k3s-agent-tiny.nix` | 1 GB tuning, zram, and `max-pods=10` |
-| `k3s-cni.nix` | Shared k3s network behavior |
+| `k3s-cni.nix` | Re-links k3s CNI binaries to the active generation on start |
+| `traefik.nix` | Traefik HelmChartConfig and Cloudflare ACME secret, on every server |
+| `binary-cache.nix` | `nix-serve` ARM cache on `oracle-eu-arm1` |
+| `nix-builder.nix` | Restricted builder access for the Macs on builder hosts |
 | `smartd.nix` | SMART monitoring for capable on-prem disks |
-| `hermes-agent.nix` | Hermes gateway on `oracle-eu-arm1` |
 
-Host modules contain identity, node addresses, disks, secret declarations, and genuine hardware overrides. `rpi` uses `nixos-raspberrypi`; `pro-darwin` is a separate `darwinConfigurations` output and is not a deploy-rs node.
+Host modules contain identity, node addresses, disks, secret declarations, and genuine hardware overrides. `rpi` uses `nixos-raspberrypi`; `pro-darwin` and `air-darwin` are separate `darwinConfigurations` outputs and are not deploy-rs nodes.
 
 ## Cluster Design
 
-`s145` runs the single k3s server. Agents join through its Tailscale IP, and Flannel uses `tailscale0`. A single control plane avoids depending on disposable OCI nodes for quorum, but makes the k3s SQLite database and `s145` availability critical.
+Three k3s servers — `oracle-in-arm1` (`clusterInit`), `oracle-eu-arm1`, and `rpi` — form an embedded-etcd control plane and also run workloads. Agents and joining servers register through `oracle-in-arm1`'s Tailscale IP, and Flannel uses `tailscale0`. Because the members span Mumbai, Frankfurt and home, etcd runs with raised timeouts (`heartbeat-interval=500`, `election-timeout=5000`). The cluster tolerates the loss of one server; servers are deployed and rebooted one at a time.
 
-Tiny nodes have 1 GB RAM, 50% zram, and a `tiny=true:NoSchedule` taint applied after registration. Only workloads with an explicit toleration should run there.
+Tiny nodes have 1 GB RAM, 50% zram, and a `tiny=true:NoSchedule` taint applied after registration (`just taint-tiny`). Only workloads with an explicit toleration should run there.
 
-### GitOps
+### Application delivery
 
-The Flux Operator instance in `anywhere/operator/` syncs the repository and reconciles Kustomizations in `anywhere/clusters/s145/`. Registered workloads are:
+Deployment is push-based; nothing in the cluster watches Git. Each app is a kustomization under `anywhere/k8s/<app>/`, applied from a Mac with `anywhere/justfile` (`just render|diff|deploy <app>`, `just deploy-all`). Helm charts use k3s's built-in helm-controller (`helm.cattle.io/v1` `HelmChart`).
 
-- `_infra`
-- `cloudflared`
-- `garage`
-- `immich`
-- `immich-public-proxy`
-- `litellm`
-- `monitoring`
-- `vaultwarden`
-
-The cluster Kustomizations encode dependencies and SOPS decryption. App resources remain in `anywhere/k8s/<app>/`.
+| App | State |
+| --- | --- |
+| `monitoring` | kube-prometheus-stack `HelmChart`, pinned to `oracle-in-arm1` |
+| `cloudflared` | Cloudflare Tunnel connector, Deployment with 3 replicas |
+| `vaultwarden` | Parked: waits for a storage design |
+| `immich` | Parked: must be converted from its old Flux/s145 manifests before use |
 
 ### Ingress
 
-Traefik is the only ingress controller. Its NixOS-managed HelmChartConfig:
+Traefik (k3s bundled) is the only ingress controller. Its NixOS-managed HelmChartConfig (`profiles/traefik.nix`, on every server):
 
+- pins Traefik to `oracle-in-arm1`, where `acme.json` lives on a local-path PVC;
 - obtains certificates through Cloudflare DNS-01;
 - redirects HTTP to HTTPS globally;
-- persists ACME data on `s145`;
 - exposes Prometheus metrics.
 
-Application `Middleware` resources are namespace-scoped. Each public `IngressRoute` references a middleware in its own namespace. Cloudflare Tunnel is a separate ingress path used by applications such as Immich Public Proxy.
+Application `Middleware` resources are namespace-scoped. Each public `IngressRoute` references a middleware in its own namespace. Cloudflare Tunnel is a separate ingress path whose routes are configured in the Cloudflare dashboard.
 
 ## Storage and Failure Domains
 
-- Primary stateful application PVCs use k3s `local-path` storage pinned to `s145` and its 1 TB disk.
-- Monitoring state is intentionally pinned to `oracle-in-arm1`.
-- Garage is a distributed S3 service spanning declared node classes; its manual layout migration has its own runbook.
-- OCI VMs are replaceable capacity. Loss of `s145` affects the API server, local-path application data, and the OpenTofu backend endpoint.
-- Back up application data, Garage state, and `/var/lib/rancher/k3s/server/db/state.db` off-host.
+- Stateful application PVCs use k3s node-local `local-path` storage and pin to a node; there is no shared or replicated storage.
+- Monitoring and Traefik's ACME state are pinned to `oracle-in-arm1`.
+- Losing one server degrades the control plane but keeps quorum; losing two stops the API. Losing a node loses the local-path data pinned to it.
+- Back up application data off-host.
 
 ## Sources of Truth
 
 When documentation and code disagree, use:
 
-1. `anywhere/flake.nix` for hosts, systems, deploy nodes, and build placement.
+1. `anywhere/flake.nix` and `anywhere/lib/fleet.nix` for hosts, systems, deploy nodes, and build placement.
 2. `IaC/backend.tf`, `IaC/provider.tf`, and `IaC/Makefile` for state, authentication, and environment flow.
 3. `anywhere/profiles/` and `anywhere/hosts/` for machine behavior.
-4. `anywhere/clusters/s145/` for Flux registration.
-5. `anywhere/k8s/` for application resources and scheduling.
+4. `anywhere/k8s/` and `anywhere/justfile` for application resources, scheduling, and how they are applied.

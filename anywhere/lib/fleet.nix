@@ -114,16 +114,4 @@
     remoteBuild = true;
     fastConnection = true;
   };
-
-  s145 = {
-    system = "x86_64-linux";
-    role = "server";
-    class = "on-prem";
-    wave = "control-plane";
-    order = 100;
-    activationTimeout = 600;
-    confirmTimeout = 60;
-    remoteBuild = true;
-    fastConnection = false;
-  };
 }

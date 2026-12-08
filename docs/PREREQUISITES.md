@@ -8,11 +8,11 @@ You need authorized access to:
 
 - the OCI tenancies, compartments, and regions represented by `beijns` and `beijnseu`;
 - OCI CLI SecurityToken profiles with those names in `~/.oci/config`;
-- the Tailscale network containing the fleet and Garage endpoint;
+- the Tailscale network containing the fleet;
 - the SOPS age identity configured by `SOPS_AGE_KEY_FILE`;
-- the GitHub repository and Actions secrets if using CI;
+- the GitHub repository and Actions secrets if using the IaC workflows;
 - the Cloudflare account used for DNS-01 and tunnel routes;
-- the k3s kubeconfig for `s145` at `~/.kube/s145.yaml`.
+- SSH to `oracle-in-arm1` to write the k3s kubeconfig to `~/.kube/homelab.yaml` (`just kubeconfig`).
 
 ## Tools
 
@@ -25,8 +25,8 @@ The operator workstation needs:
 | SOPS and age | Encrypted IaC, host, and Kubernetes data |
 | Nix with flakes | NixOS/nix-darwin evaluation and builds |
 | deploy-rs | Routine NixOS activation |
-| kubectl | Cluster inspection and manual resources |
-| Flux CLI | GitOps reconciliation and status |
+| kubectl | Cluster inspection and applies |
+| just | Cluster app recipes in `anywhere/justfile` (provided by `nix develop`) |
 | Git and SSH | Source control and host access |
 
 Most NixOS tooling is available through `nix develop` in `anywhere/`. `direnv` sets `KUBECONFIG` and `SOPS_AGE_KEY_FILE`, but does not enter the dev shell.
@@ -39,7 +39,6 @@ oci --version
 sops --version
 nix --version
 kubectl version --client
-flux version --client
 ```
 
 ## OCI SecurityToken Profiles
@@ -79,12 +78,7 @@ Do not display decrypted content in logs or create plaintext tfvars as a workaro
 
 ## Backend Connectivity
 
-OpenTofu state uses Garage S3 at `100.69.231.117:31900`. Before `init`, `plan`, or state commands:
-
-- connect to Tailscale;
-- confirm `s145` is reachable;
-- confirm the encrypted backend environment file exists for the selected environment;
-- ensure Garage is healthy if performing a recovery or migration.
+OpenTofu state uses Cloudflare R2 (bucket `tofu-backend`, `IaC/backend.tf`) with native locking; no Tailscale connection is needed. Before `init`, `plan`, or state commands, confirm the encrypted backend environment file (`IaC/secrets/<env>.env`, holding the R2 key pair) exists and decrypts for the selected environment.
 
 A connectivity failure is not a reason to switch to local state. Changing the backend without a deliberate migration can split or lose state.
 
@@ -94,26 +88,25 @@ A connectivity failure is not a reason to switch to local state. Changing the ba
 - Accept the flake's configured substituters where appropriate.
 - Ensure `duck@<host>` resolves through Tailscale/MagicDNS.
 - Keep the configured SSH key available to the operator.
-- Keep `s145` reachable for Mac-initiated builds of x86_64 micro-node closures.
+- Keep `nuc7i3` (x86_64) and `oracle-eu-arm1` (aarch64) reachable for Mac-initiated builds, and the dedicated builder key `~/.ssh/nix-builder_ed25519` installed as `/etc/nix/fleet-builder-key`.
 
 Validate access:
 
 ```bash
-ssh duck@s145 hostname
-ssh duck@nuc7i3 hostname
+ssh duck@oracle-in-arm1 hostname
+ssh duck@oracle-eu-arm1 hostname
 cd anywhere && nix flake metadata --no-write-lock-file >/dev/null
 ```
 
-## Kubernetes and Flux
+## Kubernetes
 
 ```bash
-export KUBECONFIG="$HOME/.kube/s145.yaml"
+export KUBECONFIG="$HOME/.kube/homelab.yaml"
 kubectl cluster-info
 kubectl get nodes
-flux get kustomizations -n flux-system
 ```
 
-Flux decryption additionally requires the in-cluster `flux-system/sops-age` Secret. Do not recreate or rotate it casually; encrypted manifests must include the matching public recipient first.
+In-cluster secrets are decrypted on the Mac by `just deploy`, so the SOPS identity above is all that is needed; nothing in the cluster holds an age key.
 
 ## Before Any Change
 
@@ -121,4 +114,4 @@ Flux decryption additionally requires the in-cluster `flux-system/sops-age` Secr
 - Check `git status` and preserve unrelated work.
 - Confirm the selected OCI environment and Git branch.
 - Run format/evaluation checks before state-changing commands.
-- Back up state and application data before storage, Garage layout, Disko, or control-plane work.
+- Back up state and application data before storage, Disko, or control-plane work.

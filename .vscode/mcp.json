@@ -16,7 +16,7 @@
       "args": [
         "kubernetes-mcp-server@0.0.66",
         "--kubeconfig",
-        "${env:HOME}/.kube/s145.yaml",
+        "${env:HOME}/.kube/homelab.yaml",
         "--read-only",
         "--disable-multi-cluster"
       ]

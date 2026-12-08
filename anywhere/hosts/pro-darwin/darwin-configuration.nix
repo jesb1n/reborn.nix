@@ -25,20 +25,20 @@
   # speedFactor, supportedFeatures, mandatoryFeatures. Because the aarch64
   # line populates supportedFeatures, its trailing `-` is mandatory.
   #
-  # maxJobs tracks core count (s145 4, oracle-eu-arm1 2). `kvm` is NOT claimed
+  # maxJobs tracks core count (nuc7i3 4, oracle-eu-arm1 2). `kvm` is NOT claimed
   # for the Oracle A1.Flex — nested virt is not guaranteed there, and claiming
   # it would route kvm-requiring derivations to a host that cannot run them.
   environment.etc."nix/machines".text = ''
-    ssh-ng://duck@s145?ssh-key=/etc/nix/fleet-builder-key x86_64-linux - 4 2
+    ssh-ng://duck@nuc7i3?ssh-key=/etc/nix/fleet-builder-key x86_64-linux - 4 2
     ssh-ng://duck@oracle-eu-arm1?ssh-key=/etc/nix/fleet-builder-key aarch64-linux - 2 1 big-parallel,benchmark -
   '';
   # The nix-daemon runs as root: it does not read ~/.ssh/known_hosts, so
   # without these entries offload dies with "Host key verification failed".
   # programs.ssh.knownHosts writes the system-wide /etc/ssh/ssh_known_hosts,
   # which root does read.
-  programs.ssh.knownHosts.s145 = {
-    hostNames = [ "s145" ];
-    publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIP4if+UQEgOtJ2/1hykw2vRtQ8vXj5qgZf5Tl+P7zSe/";
+  programs.ssh.knownHosts.nuc7i3 = {
+    hostNames = [ "nuc7i3" "100.119.33.56" ];
+    publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIClVAFhDx8/JTVtA1kVhPAOOdC96f3w7CAvd9ZsAYW4r";
   };
   programs.ssh.knownHosts.oracle-eu-arm1 = {
     # Bare name resolves via Tailscale MagicDNS; the IP is listed so offload
@@ -267,13 +267,15 @@
     fi
 
     # The Nix daemon cannot read keys from a user's home directory. Copy the
-    # fleet-authorized key outside the Nix store for daemon-only use. The same
-    # key is authorized for `duck` on every host via profiles/base.nix, so one
-    # file serves both the s145 (x86_64) and oracle-eu-arm1 (aarch64) builders.
+    # dedicated builder key outside the Nix store for daemon-only use. It is
+    # authorized only on the builder hosts, and only for `nix-daemon --stdio`
+    # (profiles/nix-builder.nix); interactive SSH uses the 1Password agent.
     # Must be 0600 root-owned: ssh refuses a group/world-readable private key,
     # and it must never go in the Nix store, which is world-readable.
-    install -m 600 -o root -g wheel \
-      /Users/jesbin/.ssh/id_ed25519 /etc/nix/fleet-builder-key
+    if [ -f /Users/jesbin/.ssh/nix-builder_ed25519 ]; then
+      install -m 600 -o root -g wheel \
+        /Users/jesbin/.ssh/nix-builder_ed25519 /etc/nix/fleet-builder-key
+    fi
 
     # Superseded by fleet-builder-key above; remove the per-host copies so the
     # maintainer's private key does not linger in several places under /etc/nix.

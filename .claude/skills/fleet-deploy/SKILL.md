@@ -1,13 +1,13 @@
 ---
 name: fleet-deploy
-description: Roll out NixOS changes to this repo's fleet safely - validate, deploy with deploy-rs in canary order, verify, roll back - or drive the GitHub Actions release/reconcile path. Use whenever the user wants to deploy, roll out, push, activate, switch, update or upgrade a host or the fleet; bump flake inputs or nixpkgs; change anything under anywhere/profiles, anywhere/hosts, lib/fleet.nix or flake.nix and get it onto machines; roll back a host; or run nixos-ci / nixos-reconcile. Also use for "is this change safe to deploy" and for rebuilding the pro-darwin or air-darwin Macs.
+description: Roll out NixOS changes to this repo's fleet safely - validate, deploy with deploy-rs from a Mac in canary order, verify, roll back. Use whenever the user wants to deploy, roll out, push, activate, switch, update or upgrade a host or the fleet; bump flake inputs or nixpkgs; change anything under anywhere/profiles, anywhere/hosts, lib/fleet.nix or flake.nix and get it onto machines; or roll back a host. Also use for "is this change safe to deploy" and for rebuilding the pro-darwin or air-darwin Macs.
 ---
 
 # Fleet deploy
 
-Work from `anywhere/`. Every activation changes a live machine, so each deploy
-command, each `git commit`/`push`, and each workflow run in `deploy` mode needs
-the user's explicit go-ahead for that step. Approval for the canary is not
+Work from `anywhere/`. deploy-rs from a Mac is the only rollout path (there is
+no NixOS CI). Every activation changes a live machine, so each deploy command
+and each `git commit`/`push` needs the user's explicit go-ahead for that step. Approval for the canary is not
 approval for the next wave: report the result and ask again.
 
 ## 1. Scope the change
@@ -17,7 +17,7 @@ git status --short && git diff --stat
 ```
 
 Work out which hosts the diff touches. A file under `hosts/<name>/` affects one
-host; `profiles/`, `lib/`, `flake.nix` or `flake.lock` can affect all nine. To
+host; `profiles/`, `lib/`, `flake.nix` or `flake.lock` can affect all eight. To
 see which closures really changed, compare drvPaths against `HEAD`:
 
 ```bash
@@ -43,8 +43,10 @@ nix flake check                                            # full gate; needs bo
 
 Pass `--accept-flake-config`, or the flake's substituters are ignored and
 everything builds from source. If builds fail to offload, check the builders
-(`nix store info --store ssh-ng://duck@s145`, same for `oracle-eu-arm1`, both
-should say `Trusted: 1`). "Host key verification failed" there is a missing
+(`nix store info --store ssh-ng://duck@oracle-eu-arm1`, same for `nuc7i3`,
+both should say `Trusted: 1`). The Mac's daemon authenticates with
+`/etc/nix/fleet-builder-key`, which builder hosts accept only for
+`nix-daemon --stdio` (`profiles/nix-builder.nix`). "Host key verification failed" there is a missing
 `programs.ssh.knownHosts` entry in the Mac's config, because the nix-daemon
 runs as root; do not fix it by SSHing manually.
 
@@ -57,18 +59,32 @@ Order comes from `lib/fleet.nix` (`nix eval --json .#fleet`), smallest blast
 radius first:
 
 1. `oracle-eu-micro2` - x86 canary
-2. `oracle-eu-arm1` - arm canary (also the aarch64 builder and binary cache)
+2. `oracle-eu-arm1` - arm canary (also a k3s server, the aarch64 builder and binary cache)
 3. workers: `oracle-eu-micro1`, `oracle-in-micro1`, `oracle-in-micro2`, `oracle-in-arm1`, `rpi`, `nuc7i3`
-4. `s145` - last, alone: control plane, x86 builder, and the only copy of the data
 
 ```bash
 nix develop -c deploy .#oracle-eu-micro2
 nix develop -c deploy --targets .#oracle-eu-micro1 .#oracle-in-micro1 .#oracle-in-micro2
 ```
 
-Skip waves that the change cannot affect, but a single-host change to `s145`
-still deserves a build first. For a change touching only one worker, deploy
-just that worker.
+**Servers one at a time.** `oracle-in-arm1`, `oracle-eu-arm1` and `rpi` are the
+embedded-etcd control plane. Never batch them in one `--targets`: deploy one,
+wait until it is `Ready` again (fleet-health shows the Ready server count),
+then the next, so etcd keeps quorum. `oracle-in-arm1` also hosts Traefik and
+monitoring, so its restart briefly takes ingress down.
+
+**While `nuc7i3` (the x86_64 builder) is offline**, micros cannot offload their
+build. Deploy them with `--remote-build` so each builds on itself:
+
+```bash
+nix develop -c deploy --remote-build .#oracle-eu-micro2
+```
+
+The first such build compiles deploy-rs's activation helper on the 1 GB host
+(slow, then cached there).
+
+Skip waves that the change cannot affect. For a change touching only one
+worker, deploy just that worker.
 
 deploy-rs succeeded only if it printed the activation *and* the confirmation.
 An activation timeout, a failed magic-rollback check or an unreachable target
@@ -99,7 +115,7 @@ ssh duck@<host> 'sudo nixos-rebuild switch --rollback'
 ```
 
 Then re-check health. A host that will not boot needs its console (OCI console
-connection, or physical access for `s145`/`nuc7i3`/`rpi`). Avoid
+connection, or physical access for `nuc7i3`/`rpi`). Avoid
 `nix-collect-garbage -d` soon after a risky deploy: it deletes the generations
 you would roll back to.
 
@@ -113,8 +129,8 @@ git diff flake.lock
 An input bump changes every closure, so run the full wave sequence and do not
 batch the workers until both canaries are healthy. A kernel change needs a
 reboot to take effect (the health script's REBOOT column shows `needed`);
-rebooting is a separate action to confirm, and `s145` rebooting takes the
-cluster API and all stateful apps down with it.
+rebooting is a separate action to confirm. Reboot servers one at a time like
+deploys; two servers down at once loses etcd quorum.
 
 ## Macs
 
@@ -129,30 +145,6 @@ sudo darwin-rebuild switch --flake .#pro-darwin                    # confirm fir
 
 `darwin-rebuild` only applies to the Mac it runs on, and needs sudo, so the
 user typically runs the switch themselves (`! sudo darwin-rebuild switch ...`).
-
-## CI path (unattended)
-
-Both workflows are manual. They act on what is pushed to `main`, not on the
-working tree.
-
-```bash
-gh workflow run nixos-ci.yml                                         # static + VM gates, per-arch release closures
-gh workflow run nixos-reconcile.yml -f mode=check-only -f target=canary
-gh run watch
-```
-
-`nixos-reconcile.yml` resolves the `main` SHA, builds both architectures,
-verifies the artifacts, preflights over SSH and, in `deploy` mode, activates
-canary -> workers -> control-plane with rollback. Targets: `all`, `x86`, `arm`,
-`canary`, `workers`, `control-plane`, or one host. Always run `check-only`
-first and read the result before proposing `-f mode=deploy`.
-
-After editing the scripts behind it:
-
-```bash
-bash -n scripts/fleet-release scripts/fleet-reconcile
-FLEET_RECONCILE_RETRY_BASE_SECONDS=0 FLEET_RECONCILE_RETRY_JITTER_SECONDS=0 bash tests/fleet-reconcile.sh
-```
 
 ## Not for routine updates
 
