@@ -34,6 +34,9 @@
               type = "filesystem";
               format = "ext4";
               mountpoint = "/";
+              # SD card: no access-time writes on reads; etcd's fsyncs share
+              # this card.
+              mountOptions = [ "noatime" ];
             };
           };
         };

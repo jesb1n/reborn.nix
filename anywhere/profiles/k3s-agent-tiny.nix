@@ -12,6 +12,12 @@
 
   services.k3s.extraFlags = [
     "--kubelet-arg=max-pods=10"
+    # k3s-agent, containerd, tailscaled and systemd use ~400 MiB of the
+    # 954 MiB (measured 2026-12-08). Reserve it so the scheduler only offers
+    # what is really free (~500 MiB allocatable) and the node is not pushed
+    # into the kernel OOM killer.
+    "--kubelet-arg=system-reserved=memory=350Mi"
+    "--kubelet-arg=eviction-hard=memory.available<100Mi"
   ];
 
   zramSwap = {

@@ -2,7 +2,7 @@
 #
 # Provides the absolute baseline: nix daemon settings, garbage collection,
 # minimal system footprint, and the shared user account.
-{ ... }:
+{ config, lib, options, ... }:
 let
   binaryCaches = import ../lib/binary-caches.nix;
 in
@@ -34,6 +34,23 @@ in
     automatic = true;
     dates = [ "weekly" ];
     randomizedDelaySec = "45min";
+  };
+
+  # Journals grew to 3–4 GB per host; cap them so rotation stays cheap on slow
+  # disks (micros, rpi's SD card). nixpkgs-unstable replaced `extraConfig`
+  # with `settings` (using the old option is an eval error there); rpi's
+  # stable nixpkgs only has `extraConfig`.
+  services.journald =
+    if options.services.journald ? settings
+    then { settings.Journal.SystemMaxUse = "1G"; }
+    else { extraConfig = "SystemMaxUse=1G\n"; };
+
+  # zram is compressed RAM, not disk: swapping to it is cheap and readahead is
+  # wasted work. Kernel guidance for zram-only swap (Documentation/admin-guide/
+  # sysctl/vm.rst) is swappiness > 100 and page-cluster 0.
+  boot.kernel.sysctl = lib.mkIf config.zramSwap.enable {
+    "vm.swappiness" = 180;
+    "vm.page-cluster" = 0;
   };
 
   # Minimal system — no docs, no default packages

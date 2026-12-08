@@ -34,6 +34,10 @@ in
       # elections; keep election >= 10x heartbeat.
       "--etcd-arg=heartbeat-interval=500"
       "--etcd-arg=election-timeout=5000"
+      # Servers also run workloads. Keep room for the k3s server process
+      # (apiserver, etcd, controllers) so pods cannot starve etcd; this
+      # matters most on rpi (3.7 GiB).
+      "--kubelet-arg=system-reserved=cpu=500m,memory=1Gi"
     ];
   };
 

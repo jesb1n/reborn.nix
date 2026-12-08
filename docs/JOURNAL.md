@@ -75,3 +75,14 @@ Append-only log of what actually happened: rollouts, incidents, migrations. Date
 **What.** rpi had joined on k3s v1.35.8: it is built by `nixos-raspberrypi.lib.nixosSystem`, whose nixpkgs tracks stable 26.05 (even the latest `nixos-raspberrypi`, 2026-11-19, only reaches 1.35.10). `flake.nix` now sets rpi's `services.k3s.package` to `nixpkgs-unstable`'s k3s, the same store path as the ARM servers. Deployed with `--remote-build`.
 
 **Verification.** All three nodes `Ready` on v1.36.5+k3s1; etcd still three members with `oracle-in-arm1` leading; k3s re-ran its bundled Traefik helm install on rpi after the restart, as it does on every server start.
+
+## 2026-12-08: Micros joined the new cluster; fleet performance tuning
+
+**What.** `oracle-eu-micro2` (canary), then `oracle-eu-micro1` and `oracle-in-micro1` deployed as agents with `--remote-build` (no x86 builder) and tainted `tiny=true:NoSchedule`; `oracle-in-micro2` was still compiling at the time of writing. A remote build on a micro fetches ~650 MiB from cache.nixos.org and compiles only deploy-rs's activation helper (Rust, not in any public cache; s145 used to build it) — slow on 1 GB but completes. Then tuning, from measurements (micro: ~400 MiB used by k3s-agent, containerd, tailscaled, systemd of 954 MiB; journals 2.7–3.9 GB per host; zram nodes at swappiness 60):
+- `profiles/base.nix`: journald `SystemMaxUse=1G` (via `settings.Journal` on unstable, where `extraConfig` is now an eval error; `extraConfig` on rpi's stable nixpkgs); `vm.swappiness=180` and `vm.page-cluster=0` wherever zram is the swap.
+- `profiles/k3s-agent-tiny.nix`: kubelet `system-reserved=memory=350Mi`, `eviction-hard=memory.available<100Mi`.
+- `profiles/k3s-server.nix`: kubelet `system-reserved=cpu=500m,memory=1Gi` (servers also run workloads).
+- `hosts/rpi/disko-config.nix`: root mounted `noatime` (SD card shared with etcd).
+Servers rolled one at a time, waiting for `Ready` between them; micros in parallel.
+
+**Verification.** All six nodes `Ready`. Allocatable memory: micros 505 MiB of 955, rpi 2.7 GiB of 3.7, ARM servers 10.6 GiB of 11.6; server allocatable CPU 1500m / 3500m. Micros and rpi report swappiness 180 / page-cluster 0; rpi root is `noatime`; journals trimmed to ~1 GB. All three etcd endpoints healthy after the server restarts.
