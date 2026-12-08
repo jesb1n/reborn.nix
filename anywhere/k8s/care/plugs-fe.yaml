@@ -1,0 +1,37 @@
+# Frontend plugs (care-plugs-fe:local, built from fe-plugs.json by
+# `just care-plugs-fe-image`), served at /mfe-plugs/<slug>/ on the app origin.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: care-plugs-fe
+  namespace: care
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: care-plugs-fe }
+  template:
+    metadata:
+      labels: { app: care-plugs-fe }
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: oracle-eu-arm1
+      containers:
+        - name: nginx
+          image: care-plugs-fe:local
+          imagePullPolicy: Never
+          ports: [{ containerPort: 80 }]
+          readinessProbe:
+            httpGet: { path: /healthz, port: 80 }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: care-plugs-fe
+  namespace: care
+spec:
+  selector: { app: care-plugs-fe }
+  ports: [{ port: 80 }]

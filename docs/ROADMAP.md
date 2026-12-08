@@ -9,15 +9,17 @@ Cluster: `oracle-in-arm1` (clusterInit), `oracle-eu-arm1`, `rpi` as embedded-etc
 - [x] Four micros joined and tainted; performance tuning on all seven online nodes (2026-12-08)
 - [x] Dedicated builder key for pro-darwin; nuc7i3 replaces s145 as x86_64 builder in both Macs' config (2026-12-08)
 - [x] NixOS CI, Flux, s145, Garage, omniroute, immich-public-proxy, litellm, `_infra` and Pi-hole removed from the repo (2026-12-08)
-- [ ] Traefik on the servers (`profiles/traefik.nix`), pinned to `oracle-in-arm1`; verify it gets certificates
-- [ ] `just deploy-all` (monitoring, cloudflared) and verify each
+- [x] Traefik on the servers (`profiles/traefik.nix`), pinned to `oracle-in-arm1`; Let's Encrypt via DNS-01 works, startup warnings fixed (2026-12-08)
+- [x] `just deploy-all` (monitoring, cloudflared) and verify each (2026-12-08)
+- [x] CARE test instance for plugs (`k8s/care`, `care.beijns.eu.org`, public via the tunnel), with the passkey plugs (2026-12-08)
+- [ ] CARE: browser checks of the passkey plugs (handover §4); a Cloudflare Cache Rule so `/mfe-plugs/*` keeps the origin's `no-cache` on `remoteEntry.js`
 - [ ] air-darwin: generate `~/.ssh/nix-builder_ed25519`, add its `.pub` to `profiles/nix-builder.nix`, deploy the builders, `darwin-rebuild switch` on air-darwin
 - [ ] pro-darwin: grant the terminal App Management permission and re-run `darwin-rebuild switch` (home-manager part aborted 2026-12-08)
 - [ ] nuc7i3 back online: clear its old k3s state, deploy it as agent + x86_64 builder
 - [ ] Storage design for stateful apps (no node has a large disk now), then Vaultwarden (restore from `/Users/duck/s145-salvage/` on air-darwin) and possibly Immich (convert its HelmRelease to a `HelmChart`, drop the s145 `hostPath` PVs)
 - [ ] Check the home router's DHCP DNS does not still point at the Pi's LAN address
 - [ ] Watch etcd for a week (leader changes, lease losses, slow fdatasync — rpi's SD card most of all); on 2026-12-08 k3s on oracle-in-arm1 lost its lease once under load (journal). If it recurs, consider the Frankfurt member's latency or moving the third server closer
-- [ ] Point `g1.beijns.eu.org` (Grafana, tailnet-only) at a server's Tailscale IP; it still resolves to s145
+- [x] Point `g1.beijns.eu.org` (Grafana, tailnet-only) at a server's Tailscale IP (via `v1` → `oracle-in-arm1`, 2026-12-08); optionally give it its own A record
 - [ ] Consider `builders-use-substitutes = true` on the Macs so builders fetch from caches instead of receiving uploads from the Mac
 - [ ] Later: a Tailscale Service (`svc:k8s-api`, raw TCP 6443) as a stable API/join address, plus its `--tls-san`; needs tagged servers, policy changes and an API token. Deferred 2026-12-08. Until then joins and `kubectl` depend on `oracle-in-arm1` being up
 

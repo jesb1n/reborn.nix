@@ -1,0 +1,21 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - postgres.yaml
+  - redis.yaml
+  - versitygw.yaml
+  - backend.yaml
+  - frontend.yaml
+  - plugs-fe.yaml
+  - security-headers.yaml
+  - ingressroute.yaml
+# plugs.json is also the ADDITIONAL_PLUGS build arg of `just care-backend-image`.
+# The generated name has a content hash, so changing it rolls the backend pods.
+configMapGenerator:
+  - name: care-plugs
+    namespace: care
+    files:
+      - ADDITIONAL_PLUGS=plugs.json
+# care-secret.yaml is not listed: `just deploy care` decrypts and applies it.

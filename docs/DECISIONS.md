@@ -95,3 +95,13 @@ Append-only. One `## YYYY-MM-DD: title` per decision with context, options, choi
 **Decision.** Garage removed (OpenTofu state is in R2; its data was empty and its layout broken). omniroute, immich-public-proxy, litellm and Pi-hole removed at the user's request. Immich stays in the repo, parked.
 
 **Consequences.** Fewer apps, secrets and sops rules. Re-adding any of them starts from git history.
+
+## 2026-12-08: CARE test instance: images built on the Mac, plugs on the app origin
+
+**Context.** The user wants a disposable CARE instance to test their own plugs (backend Django apps and frontend module-federation remotes), modelled on rithviknishad/systems.nix.
+
+**Options.** (a) Upstream's published images: the backend has multi-arch images, but care_fe publishes none, and plugs must be baked into the backend image at build time. (b) Build both from source on the Mac and import them into the node's containerd (systems.nix's approach). (c) A registry plus CI builds.
+
+**Decision.** (b), chosen by the user, with no backups or redundancy (plain `local-path`). Namespace `care`, everything pinned to `oracle-eu-arm1`. Plugs are listed in two files: `plugs.json` (backend, which is both the `ADDITIONAL_PLUGS` build arg and the runtime env) and `fe-plugs.json` (frontend). All frontend plugs are built into one nginx image and served at `/mfe-plugs/<slug>/` on the CARE origin, so no CORS or CSP changes are needed. Public through the Cloudflare Tunnel to Traefik over HTTPS.
+
+**Consequences.** Building takes Docker on a Mac and an SSH upload to the node; there is no registry and no CI. The `:local` images exist only on `oracle-eu-arm1`. The data is disposable.

@@ -1,0 +1,9 @@
+[
+  {
+    "slug": "care_passkeys_fe",
+    "repo": "jesbinjoseph/care_passkeys_fe",
+    "ref": "68c1fc562212f54face19d3f994313eaf1182c00",
+    "dir": ".",
+    "components": ["Login"]
+  }
+]

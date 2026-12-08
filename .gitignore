@@ -23,6 +23,9 @@ retire.nix
 # Nix build symlink
 anywhere/result
 
+# CARE image build checkouts (just care-images)
+anywhere/.build/
+
 # AI tooling / editor configs
 .codex/
 .cursor/

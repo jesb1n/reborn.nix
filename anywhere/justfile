@@ -38,9 +38,12 @@ deploy app:
     changed=0
     for f in k8s/{{app}}/*secret.yaml; do
       echo "secret: $f"
-      out=$(sops -d "$f" | kubectl apply -f -)
-      echo "$out"
-      [[ "$out" == *unchanged* ]] || changed=1
+      # apply always reports a stringData Secret as "configured", so compare
+      # resourceVersions instead; a newly created secret needs no restart.
+      before=$(sops -d "$f" | kubectl get --ignore-not-found -o jsonpath='{.metadata.resourceVersion}' -f -)
+      sops -d "$f" | kubectl apply -f -
+      after=$(sops -d "$f" | kubectl get -o jsonpath='{.metadata.resourceVersion}' -f -)
+      if [ -n "$before" ] && [ "$before" != "$after" ]; then changed=1; fi
     done
     kubectl apply -k k8s/{{app}}
     # Pods read secrets at start, so a changed secret needs a restart to take effect.
@@ -64,6 +67,84 @@ deploy-all:
         kubectl wait --for=condition=Established crd/podmonitors.monitoring.coreos.com --timeout=5m; \
       fi; \
     done
+
+# --- CARE (k8s/care) -----------------------------------------------------------
+# Images are built on this Mac (docker, linux/arm64) and imported straight into
+# the containerd of the node the care pods are pinned to; there is no registry.
+# Pods use :local tags with imagePullPolicy Never, so restart them after a build.
+
+care_node := "oracle-eu-arm1"
+care_origin := "https://care.beijns.eu.org"
+care_build := ".build/care"
+
+# Backend from a branch/tag of a repo (forks allowed), with the backend plugs in
+# k8s/care/plugs.json baked in (the same file is the runtime ADDITIONAL_PLUGS).
+care-backend-image ref="develop" repo="ohcnetwork/care":
+    rm -rf {{care_build}}/care && mkdir -p {{care_build}}
+    git clone --depth 1 --branch {{ref}} https://github.com/{{repo}} {{care_build}}/care
+    docker build --platform linux/arm64 -t care-backend:local \
+      --label org.opencontainers.image.revision="$(git -C {{care_build}}/care rev-parse HEAD)" \
+      --build-arg ADDITIONAL_PLUGS="$(cat k8s/care/plugs.json)" \
+      -f {{care_build}}/care/docker/prod.Dockerfile {{care_build}}/care
+    docker save care-backend:local | ssh duck@{{care_node}} 'sudo k3s ctr images import -'
+
+# Frontend from a branch/tag of a repo. REACT_MFE_REGISTERED_COMPONENTS (build
+# time only) is every component listed in k8s/care/fe-plugs.json; the API URL
+# is set at runtime (frontend.yaml).
+care-fe-image ref="develop" repo="ohcnetwork/care_fe":
+    rm -rf {{care_build}}/care_fe && mkdir -p {{care_build}}
+    git clone --depth 1 --branch {{ref}} https://github.com/{{repo}} {{care_build}}/care_fe
+    printf 'REACT_MFE_REGISTERED_COMPONENTS=%s\n' \
+      "$(jq -r '[.[].components[]] | unique | join(",")' k8s/care/fe-plugs.json)" \
+      > {{care_build}}/care_fe/.env.local
+    docker build --platform linux/arm64 -t care-fe:local \
+      --label org.opencontainers.image.revision="$(git -C {{care_build}}/care_fe rev-parse HEAD)" \
+      {{care_build}}/care_fe
+    docker save care-fe:local | ssh duck@{{care_node}} 'sudo k3s ctr images import -'
+
+# Every frontend plug in k8s/care/fe-plugs.json, each built with
+# --base=/mfe-plugs/<slug>/, into one nginx image (k8s/care/plugs-fe/).
+care-plugs-fe-image:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out={{care_build}}/plugs-fe
+    rm -rf "$out" && mkdir -p "$out/html/mfe-plugs"
+    jq -c '.[]' k8s/care/fe-plugs.json | while read -r p; do
+      slug=$(jq -r .slug <<<"$p")
+      echo "building plug $slug"
+      docker build --platform linux/arm64 -f k8s/care/plugs-fe/build.Dockerfile \
+        --build-arg REPO="$(jq -r .repo <<<"$p")" --build-arg REF="$(jq -r .ref <<<"$p")" \
+        --build-arg DIR="$(jq -r '.dir // "."' <<<"$p")" --build-arg SLUG="$slug" \
+        --output type=local,dest="$out/html/mfe-plugs/$slug" k8s/care/plugs-fe
+    done
+    # --output stamps every file 1980-01-01, and BuildKit's context transfer
+    # skips files whose mtime and size match its cache, so a same-size
+    # remoteEntry.js from an earlier build would be reused. Fresh mtimes force
+    # the real contents.
+    find "$out/html" -exec touch {} +
+    cp k8s/care/plugs-fe/Dockerfile k8s/care/plugs-fe/nginx.conf "$out/"
+    docker build --platform linux/arm64 -t care-plugs-fe:local "$out"
+    docker save care-plugs-fe:local | ssh duck@{{care_node}} 'sudo k3s ctr images import -'
+
+# All three images (built and imported in parallel), then roll the pods that use
+# them (no-op before the first deploy).
+[parallel]
+care-images be_ref="develop" fe_ref="develop" be_repo="ohcnetwork/care" fe_repo="ohcnetwork/care_fe": (care-backend-image be_ref be_repo) (care-fe-image fe_ref fe_repo) care-plugs-fe-image
+    kubectl -n care rollout restart deployment/care-backend deployment/care-celery-worker deployment/care-celery-beat deployment/care-fe deployment/care-plugs-fe 2>/dev/null || true
+
+# Register (create or update) every frontend plug in CARE's plug config, pointing
+# at its remoteEntry.js on the app origin. Plug configs added by hand are kept.
+care-register-fe-plugs:
+    jq -c '[.[] | {slug, meta: {url: "{{care_origin}}/mfe-plugs/\(.slug)/assets/remoteEntry.js", name: .slug}}]' \
+      k8s/care/fe-plugs.json \
+      | kubectl -n care exec -i deploy/care-backend -- python manage.py shell -c "$(printf '%s\n' \
+        'import json, sys' \
+        'from django.core.cache import cache' \
+        'from care.users.models import PlugConfig' \
+        'for p in json.load(sys.stdin):' \
+        '    _, created = PlugConfig.objects.update_or_create(slug=p["slug"], defaults={"meta": p["meta"]})' \
+        '    print("created" if created else "updated", p["slug"], p["meta"]["url"])' \
+        'cache.delete("care_plug_viewset_list")')"
 
 # Taint the 1 GB micros; the taint is not in NixOS and is lost when a node re-registers.
 taint-tiny:

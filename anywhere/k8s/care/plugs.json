@@ -1,0 +1,11 @@
+[
+  {
+    "name": "care_passkeys",
+    "package_name": "git+https://github.com/jesbinjoseph/care_passkeys.git",
+    "version": "@f29d2e9",
+    "configs": {
+      "PASSKEY_RP_ID": "care.beijns.eu.org",
+      "PASSKEY_ALLOWED_ORIGINS": ["https://care.beijns.eu.org"]
+    }
+  }
+]

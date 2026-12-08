@@ -1,0 +1,115 @@
+# VersityGW: stateless S3 gateway over a POSIX directory (each object is a
+# plain file, metadata in xattrs), for CARE's file uploads.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: versitygw-data
+  namespace: care
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: versitygw
+  namespace: care
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: versitygw }
+  template:
+    metadata:
+      labels: { app: versitygw }
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: oracle-eu-arm1
+      enableServiceLinks: false
+      containers:
+        - name: versitygw
+          image: versity/versitygw:v1.8.0
+          args: [--port, ":7070", --health, /health, posix, /data]
+          # Root credentials == the backend's BUCKET_KEY/SECRET. secretKeyRef,
+          # not envFrom, so the gateway does not see the other secrets.
+          env:
+            - name: ROOT_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef: { name: care-secret, key: BUCKET_KEY }
+            - name: ROOT_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef: { name: care-secret, key: BUCKET_SECRET }
+            - { name: VGW_REGION, value: ap-south-1 }
+          ports: [{ containerPort: 7070 }]
+          readinessProbe:
+            httpGet: { path: /health, port: 7070 }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: versitygw-data }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: versitygw
+  namespace: care
+spec:
+  selector: { app: versitygw }
+  ports: [{ port: 7070 }]
+---
+# One-shot, idempotent bucket bootstrap. Jobs are immutable: delete the
+# finished Job before changing this spec. care-facility allows anonymous
+# GetObject (facility covers are plain URLs); care-uploads stays private.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: versitygw-buckets
+  namespace: care
+spec:
+  backoffLimit: 20
+  template:
+    spec:
+      restartPolicy: OnFailure
+      nodeSelector:
+        kubernetes.io/hostname: oracle-eu-arm1
+      containers:
+        - name: aws
+          image: amazon/aws-cli:2.37.5
+          env:
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef: { name: care-secret, key: BUCKET_KEY }
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef: { name: care-secret, key: BUCKET_SECRET }
+            - { name: AWS_DEFAULT_REGION, value: ap-south-1 }
+            - { name: AWS_REQUEST_CHECKSUM_CALCULATION, value: when_required }
+            - name: FACILITY_POLICY
+              value: >-
+                {"Version": "2012-10-17", "Statement": [{"Effect": "Allow",
+                "Principal": "*", "Action": ["s3:GetObject"],
+                "Resource": ["arn:aws:s3:::care-facility/*"]}]}
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              EP=http://versitygw:7070
+              until aws --endpoint-url $EP s3api list-buckets >/dev/null; do
+                echo "waiting for versitygw..."; sleep 3
+              done
+              for b in care-uploads care-facility; do
+                aws --endpoint-url $EP s3api head-bucket --bucket $b 2>/dev/null \
+                  || aws --endpoint-url $EP s3api create-bucket --bucket $b
+              done
+              aws --endpoint-url $EP s3api put-bucket-policy \
+                --bucket care-facility --policy "$FACILITY_POLICY"
+              echo buckets ready

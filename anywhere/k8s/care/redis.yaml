@@ -1,0 +1,32 @@
+# Celery broker and cache only; no persistence.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: care
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: redis }
+  template:
+    metadata:
+      labels: { app: redis }
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: oracle-eu-arm1
+      containers:
+        - name: redis
+          image: redis:8-alpine
+          ports: [{ containerPort: 6379 }]
+          resources:
+            requests: { cpu: 25m, memory: 32Mi }
+            limits: { memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: care
+spec:
+  selector: { app: redis }
+  ports: [{ port: 6379 }]

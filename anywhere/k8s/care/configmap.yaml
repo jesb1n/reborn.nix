@@ -1,0 +1,34 @@
+# Non-secret backend configuration. Secrets (DB password, Django key, bucket
+# credentials) are in care-secret.yaml, applied by `just deploy care`.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: care-backend-env
+  namespace: care
+data:
+  DJANGO_SETTINGS_MODULE: config.settings.deployment
+  # TLS terminates at Cloudflare and again at Traefik; the pod only sees http.
+  DJANGO_SECURE_SSL_REDIRECT: "false"
+  # Probes hit the pod by IP; host routing is Traefik's job.
+  DJANGO_ALLOWED_HOSTS: '["*"]'
+  CORS_ALLOWED_ORIGINS: '["https://care.beijns.eu.org"]'
+  CSRF_TRUSTED_ORIGINS: '["https://care.beijns.eu.org"]'
+  CURRENT_DOMAIN: https://care.beijns.eu.org
+  BACKEND_DOMAIN: https://care.beijns.eu.org
+  REDIS_URL: redis://redis:6379/0
+  CELERY_BROKER_URL: redis://redis:6379/0
+  # Read by wait_for_db.sh; Django itself uses DATABASE_URL from the secret.
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+  GUNICORN_WORKERS: "2"
+  CELERY_WORKER_CONCURRENCY: "2"
+  # Uploads go to VersityGW (path-style S3). Browsers use presigned URLs on the
+  # app origin, which Traefik routes to the gateway with the Host header
+  # intact (SigV4 signs it). ap-south-1 is SigV4-only; us-east-1 would make
+  # botocore presign with SigV2, which VersityGW rejects. Must equal VGW_REGION.
+  BUCKET_PROVIDER: MINIO
+  BUCKET_REGION: ap-south-1
+  BUCKET_ENDPOINT: http://versitygw:7070
+  BUCKET_EXTERNAL_ENDPOINT: https://care.beijns.eu.org
+  FILE_UPLOAD_BUCKET: care-uploads
+  FACILITY_S3_BUCKET: care-facility

@@ -1,0 +1,41 @@
+# care_fe: static SPA behind nginx (care-fe:local, built by `just care-images`).
+# The image writes REACT_* env vars to runtime-env.js on start, so the API URL
+# is set here rather than baked in at build time.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: care-fe
+  namespace: care
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: care-fe }
+  template:
+    metadata:
+      labels: { app: care-fe }
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: oracle-eu-arm1
+      containers:
+        - name: nginx
+          image: care-fe:local
+          imagePullPolicy: Never
+          env:
+            # Same origin: Traefik routes /api to the backend.
+            - { name: REACT_CARE_API_URL, value: https://care.beijns.eu.org }
+          ports: [{ containerPort: 80 }]
+          readinessProbe:
+            httpGet: { path: /, port: 80 }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 128Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: care-fe
+  namespace: care
+spec:
+  selector: { app: care-fe }
+  ports: [{ port: 80 }]

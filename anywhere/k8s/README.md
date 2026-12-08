@@ -19,6 +19,7 @@ that in mind when troubleshooting ingress issues.
 k8s/
 ├── monitoring/            kube-prometheus-stack via k3s HelmChart (pinned to oracle-in-arm1)
 ├── cloudflared/           Cloudflare Tunnel connector (Deployment, 3 replicas)
+├── care/                  CARE test instance for plugs (built images, pinned to oracle-eu-arm1; not in deploy-all)
 ├── vaultwarden/           Parked — not deployed; waits for a storage design
 └── immich/                Parked — not deployed; still Flux HelmRelease + retired-host hostPath PVs, must be converted
 ```

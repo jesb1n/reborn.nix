@@ -106,3 +106,16 @@ Servers rolled one at a time, waiting for `Ready` between them; micros in parall
 **What.** Traefik (k3s-bundled, 3.7.13) came up on `oracle-in-arm1` from `profiles/traefik.nix` and issued a Let's Encrypt certificate for `g1.beijns.eu.org` (DNS: `v1` → `100.117.227.112`, `g1` a CNAME to it). Its log then warned that `aliasHeadersStrategy` was unset on every entrypoint and that `kubernetescrd.safeNaming` was off. Added `--entryPoints.{web,websecure,traefik,metrics}.http.aliasHeadersStrategy=delete` (drops headers whose names alias another, e.g. `X_Auth_User`) and `--providers.kubernetescrd.safeNaming=true` (no IngressRoute references generated names). Rolled to the three servers one at a time, waiting for `Ready` between them.
 
 **Verification.** New Traefik pod on `oracle-in-arm1` logs no alias-header or safe-naming warnings (one informational "encoded characters" notice remains, left as is); `https://g1.beijns.eu.org/login` returns 200 with a verified LE certificate (expires 2027-03-08); all three servers `Ready`.
+
+## 2026-12-08: CARE test instance with the passkey plugs
+
+**What.** New app `anywhere/k8s/care` (decision 2026-12-08): care_fe, the backend (API, Celery worker and beat), Postgres 17, Redis and a VersityGW S3 gateway in namespace `care` on `oracle-eu-arm1`, at `https://care.beijns.eu.org` (Cloudflare Tunnel route → `https://traefik.kube-system:443`, origin server name set). New `just` recipes `care-backend-image`, `care-fe-image`, `care-plugs-fe-image` (parallel via `care-images`) and `care-register-fe-plugs`. `care-secret.yaml` was generated with random values piped into sops, never printed. Demo data was loaded with upstream `load_fixtures`, which needed Faker installed in the pod and `DJANGO_DEBUG=true` for that one command. Its superuser `admin`/`admin` was locked straight away because the site is public.
+
+Plugs: `care_passkeys` `f29d2e9` (backend) and `care_passkeys_fe` `68c1fc5` (frontend, `REACT_MFE_REGISTERED_COMPONENTS=Login`), following the plug's `handover-deploy.md`.
+- The first attempt at `dae920e` pulled `pyOpenSSL 26.5.1` (released 2026-12-02), which upgraded `cryptography` to 51 against core's `<49` pin. The deploy stopped as the handover requires, and the author pinned `pyOpenSSL<26.3`.
+- Two bugs in the plug image build, both fixed:
+  - `docker build --output` writes directories `0700`, so nginx returned 403; the image now runs `chmod`.
+  - BuildKit's context transfer reused a cached `remoteEntry.js` with the same size and the 1980 mtime, mixing builds; the recipe now refreshes the mtimes.
+- `just deploy` restarted every Deployment on each run, because `kubectl apply` always reports a `stringData` Secret as "configured". It now compares the secret's `resourceVersion` before and after.
+
+**Verification.** All pods `Running` on `oracle-eu-arm1`. Login page 200; demo login via the public API works; `admin`/`admin` → 401. The backend has `cryptography 48.0.1`, `pyOpenSSL 26.2.0` and `webauthn 2.8.0`; `pip check` is clean apart from the python-magic platform note. `care_passkeys` `0001_initial` is applied and `manage.py check` reports no issues. `POST /api/care_passkeys/authenticate/options/` → 200 with `rpId=care.beijns.eu.org`. The plug's `remoteEntry.js`, its exposed module, CSS and all chunks → 200 publicly. Browser checks (passkey registration and sign-in) are not done yet.

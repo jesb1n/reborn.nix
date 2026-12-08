@@ -1,0 +1,46 @@
+# One origin, path-routed (paths forwarded unchanged; Traefik matches the
+# longest rule first). Public through the Cloudflare Tunnel: its route for
+# care.beijns.eu.org points at https://traefik.kube-system.svc.cluster.local:443
+# with Origin Server Name care.beijns.eu.org (Traefik redirects plain http).
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: care
+  namespace: care
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - match: Host(`care.beijns.eu.org`) && PathPrefix(`/api`)
+      kind: Rule
+      middlewares:
+        - name: security-headers
+      services:
+        - name: care-backend
+          port: 9000
+    # Frontend plugs (plugs-fe.yaml), one directory per slug.
+    - match: Host(`care.beijns.eu.org`) && PathPrefix(`/mfe-plugs`)
+      kind: Rule
+      middlewares:
+        - name: security-headers
+      services:
+        - name: care-plugs-fe
+          port: 80
+    # Presigned uploads/downloads and facility covers; VersityGW needs the
+    # original Host, which Traefik passes through.
+    - match: Host(`care.beijns.eu.org`) && (PathPrefix(`/care-uploads`) || PathPrefix(`/care-facility`))
+      kind: Rule
+      services:
+        - name: versitygw
+          port: 7070
+    - match: Host(`care.beijns.eu.org`)
+      kind: Rule
+      middlewares:
+        - name: security-headers
+      services:
+        - name: care-fe
+          port: 80
+  tls:
+    certResolver: cloudflare
+    domains:
+      - main: care.beijns.eu.org
