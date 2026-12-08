@@ -1,6 +1,6 @@
-# hosts/oracle-eu-arm1/configuration.nix — k3s agent (ARM A1.Flex)
+# hosts/oracle-eu-arm1/configuration.nix — k3s server (ARM A1.Flex)
 #
-# Disposable worker capacity — cluster control-plane lives on s145.
+# One of three embedded-etcd control-plane servers; joins oracle-in-arm1.
 # Host-specific settings only. Shared config comes from profiles.
 { config, lib, ... }:
 
@@ -16,7 +16,7 @@ in
     ../../profiles/base.nix
     ../../profiles/server.nix
     ../../profiles/tailscale.nix
-    ../../profiles/k3s-agent.nix
+    ../../profiles/k3s-server.nix
     ../../profiles/binary-cache.nix
     ./hardware-configuration.nix
     ./sops.nix

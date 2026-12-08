@@ -13,7 +13,7 @@
 
   oracle-eu-arm1 = {
     system = "aarch64-linux";
-    role = "agent";
+    role = "server";
     class = "arm";
     wave = "arm-canary";
     order = 20;
@@ -67,7 +67,7 @@
 
   oracle-in-arm1 = {
     system = "aarch64-linux";
-    role = "agent";
+    role = "server";
     class = "arm";
     wave = "workers";
     order = 60;
@@ -83,7 +83,7 @@
 
   rpi = {
     system = "aarch64-linux";
-    role = "agent";
+    role = "server";
     class = "rpi";
     wave = "workers";
     order = 70;

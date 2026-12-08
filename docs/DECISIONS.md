@@ -39,3 +39,13 @@ Append-only. One `## YYYY-MM-DD: title` per decision with context, options, choi
 **Decision.** `AGENTS.md` is the single present-tense rulebook; `CLAUDE.md` imports it and adds only Claude-Code specifics; the Copilot file points at it. History goes in three single files: `docs/ROADMAP.md` (intent, living), `docs/DECISIONS.md` (this file, append-only), `docs/JOURNAL.md` (what happened, append-only). Every agent reads the roadmap before non-trivial work and appends to the journal and decisions as part of the change.
 
 **Consequences.** Rulebook roughly halved. Existing plan documents under `anywhere/docs/` keep their detail and are indexed from the roadmap with a status. `AGENTS.md` never carries narrative; these files never carry current state.
+
+## 2026-12-08: Three-server embedded-etcd control plane on the ARM nodes and rpi
+
+**Context.** s145, the only k3s server (SQLite datastore), has been down since 2026-11-22 with a failing root NVMe, taking the whole cluster with it. Seven nodes are still online: both Oracle A1.Flex instances (2 OCPU / 12 GB), the four 1 GB micros, and rpi. nuc7i3 is offline.
+
+**Options.** (a) Wait for the s145 rebuild and keep a single server. (b) Promote one ARM node to the sole server. (c) Three servers on embedded etcd: `oracle-in-arm1`, `oracle-eu-arm1`, `rpi`. (d) Three servers including nuc7i3 (offline, so no quorum today).
+
+**Decision.** (c), chosen by the user. `oracle-in-arm1` bootstraps (`clusterInit`); the other servers and all agents register through its Tailscale IP. etcd runs with `heartbeat-interval=500` and `election-timeout=5000` because peers span Mumbai, Frankfurt and home over Tailscale. rpi's Pi-hole is removed to free it for the control plane. rpi was flagged as a weak member (SD-card store, Wi-Fi only, under-voltage reports) and kept at the user's request.
+
+**Consequences.** Survives losing any one server. Fresh cluster: Flux rebuilds apps from Git; the s145 SQLite state is not migrated. Apps pinned to s145 stay down until re-pinned or s145 returns. `scripts/fleet-reconcile` assumes one server and refuses the inventory until reworked. Traefik's NixOS-delivered config still targets s145 only. Home/tailnet DNS must move off rpi before it is deployed.

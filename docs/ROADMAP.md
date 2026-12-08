@@ -2,6 +2,24 @@
 
 What we intend to do, in rough priority order. One `##` per initiative with a status line: `idea`, `active`, `done`, `dropped`. The plan for an initiative lives here as a checklist; when it finishes, the section shrinks to status, date and pointers into `JOURNAL.md` / `DECISIONS.md`. Current state of the system is **not** described here — that is `AGENTS.md`.
 
+## Three-server k3s control plane
+Status: **active** — since 2026-12-08. Decision 2026-12-08.
+Servers deployed 2026-12-08 (journal): `oracle-in-arm1` (clusterInit), `oracle-eu-arm1` and `rpi` are embedded-etcd servers; agents register through `oracle-in-arm1`. Pi-hole removed from rpi in the same change. A fresh cluster; nothing is restored from s145.
+- [x] Before deploying rpi: move DNS off Pi-hole (tailnet DNS was already AdGuard; home router not checked) — Tailscale admin → DNS (global nameserver `100.118.166.120` / "Override local DNS") and the home router's DHCP DNS, if either points at the Pi
+- [ ] Fix the operator Mac's SSH agent (refuses to sign) and verify `oracle-in-micro2`'s missing host key out of band
+- [x] Clear old-cluster state on the seven online nodes (2026-12-08; no local-path data was on them; journal 2026-12-08)
+- [ ] Same for `nuc7i3` when it is back online (it may hold `omniroute` data — check `/var/lib/rancher/k3s/storage` first)
+- [x] Deploy the three servers; 3-member etcd healthy (2026-12-08)
+- [ ] Deploy the four micros as agents (need an x86 builder: s145/nuc7i3 back, or the nixos-ci release path) and re-apply `tiny` taints
+- [ ] Fix `/etc/nix/fleet-builder-key` on both Macs: it is `~/.ssh/id_ed25519`, which no host authorizes (journal 2026-12-08); a dedicated builder key is the preferred fix
+- [ ] Watch rpi's etcd (leader changes, slow fsync warnings) for a week
+- [ ] Deliver Traefik's HelmChartConfig + Cloudflare ACME secret to the servers (today only `hosts/s145/traefik.nix` does it)
+- [ ] Bootstrap Flux on the new cluster; re-apply the `tiny` taints; new kubeconfig in `~/.kube/`
+- [ ] Re-pin or park the s145-pinned apps (`immich`, `immich-public-proxy`, `vaultwarden`); restore Vaultwarden from `~/s145-salvage/`
+- [ ] Rework `scripts/fleet-reconcile` for several servers (it validates exactly one and routes health checks through it)
+- [ ] Turn s145 into an agent at its rebuild; with the current config it would join as a fourth server
+- [ ] Later: a Tailscale Service (`svc:k8s-api`, raw TCP 6443) as a stable API/join address, plus its `--tls-san`; needs tagged servers, policy changes and an API token. Deferred 2026-12-08. Until then joins and `kubectl` depend on `oracle-in-arm1` being up
+
 ## Rebuild s145 on a new root disk
 Status: **active** — since 2026-11-24. Journal 2026-11-22 to 24.
 The root NVMe drops under sustained I/O on any host; s145 is down. Essential state is salvaged to `~/s145-salvage/` on pro-darwin (age key, SSH host keys, Tailscale, k3s tokens + recovered SQLite, Traefik acme.json, Vaultwarden, Garage meta, journals).

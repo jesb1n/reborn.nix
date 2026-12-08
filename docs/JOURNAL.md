@@ -51,3 +51,27 @@ Append-only log of what actually happened: rollouts, incidents, migrations. Date
 **Root cause.** The GIGABYTE GP-GSM2NE3256GNTD (Phison E13) stops responding under sustained I/O regardless of host or power-state settings. Not APST, not the laptop. The kernel parameters stay in the config (harmless) but are not the fix.
 
 **Open.** s145 is down (k3s control plane and all stateful apps with it). It needs a new root disk; see ROADMAP "Rebuild s145 on a new root disk".
+
+## 2026-12-08: Old k3s cluster state deleted on the seven online nodes
+
+**What.** First step of the three-server control-plane migration (ROADMAP "Three-server k3s control plane", decision 2026-12-08). On `oracle-in-arm1`, `oracle-eu-arm1`, `rpi` and the four micros: stopped k3s, killed leftover `containerd-shim` processes (the unit uses `KillMode=process`), lazily unmounted `/run/k3s`, kubelet and CNI netns mounts, deleted `/var/lib/rancher/k3s`, `/var/lib/kubelet`, `/var/lib/cni`, `/run/k3s`, `/run/flannel`, and removed the `cni0` / `flannel.1` links. Deleted rather than moved aside at the user's request.
+
+**Before.** Every node's local-path directory (`/var/lib/rancher/k3s/storage`) was empty, so no app data was on these nodes; the old state was mostly container images (eu-arm1 14 GB, in-arm1 5.8 GB, rpi 5.6 GB, micros 1.2–1.5 GB). The cluster had been dead since s145 failed on 2026-11-22.
+
+**Verification.** On each node: k3s inactive, zero k3s/kubelet mounts, zero shims, `/var/lib/rancher` empty. `nuc7i3` and `s145` were offline and still hold old state. k3s on these nodes stays stopped until the new config is deployed; a reboot before then restarts it with the old s145 address, which fails harmlessly.
+
+**Gotcha.** `pkill -f containerd-shim` run through `sudo` matches its own command line and kills itself; match the process name (`pkill containerd-shim`) instead.
+
+## 2026-12-08: Three-server control plane up on oracle-in-arm1, oracle-eu-arm1 and rpi
+
+**What.** Deployed the new k3s config (uncommitted working tree, `--skip-checks` because the deploy-rs checks need the x86 builder on s145). `oracle-in-arm1` first (`clusterInit`), then `oracle-eu-arm1` and `rpi` in parallel. Pi-hole removed from rpi in the same activation.
+
+**Hiccup.** The first `oracle-in-arm1` attempt failed to build: the Mac's nix-daemon could not log in to the `oracle-eu-arm1` builder (`Permission denied (publickey)`). `/etc/nix/fleet-builder-key` is a copy of `~/.ssh/id_ed25519` (`SHA256:dNso8…`), which is not in `profiles/base.nix`; the maintainer's interactive SSH goes through the 1Password agent with a different, authorized key (`jesbin@Duck.local`, `SHA256:3rQb6…`). Worked around with `deploy --remote-build` for `oracle-in-arm1` and `rpi`; `oracle-eu-arm1` builds itself anyway. The builder key itself is still broken.
+
+**Verification.** All three nodes `Ready` with roles `control-plane,etcd`; `etcdctl member list` shows three started voting members, `endpoint status` one leader (`oracle-in-arm1`), raft term 2 after both joins (no extra elections), effective `heartbeat-interval: 500` / `election-timeout: 5000`. `/readyz` ok; API reachable from pro-darwin over the tailnet. On rpi `pihole-ftl` is inactive and nothing listens on port 53; 988 MiB of 3.7 GiB RAM used. k3s's bundled Traefik installed with default settings (no Cloudflare ACME config yet).
+
+## 2026-12-08: rpi's k3s aligned with the other servers
+
+**What.** rpi had joined on k3s v1.35.8: it is built by `nixos-raspberrypi.lib.nixosSystem`, whose nixpkgs tracks stable 26.05 (even the latest `nixos-raspberrypi`, 2026-11-19, only reaches 1.35.10). `flake.nix` now sets rpi's `services.k3s.package` to `nixpkgs-unstable`'s k3s, the same store path as the ARM servers. Deployed with `--remote-build`.
+
+**Verification.** All three nodes `Ready` on v1.36.5+k3s1; etcd still three members with `oracle-in-arm1` leading; k3s re-ran its bundled Traefik helm install on rpi after the restart, as it does on every server start.

@@ -13,7 +13,7 @@ in
     ../../profiles/base.nix
     ../../profiles/server.nix
     ../../profiles/tailscale.nix
-    ../../profiles/k3s-agent.nix
+    ../../profiles/k3s-server.nix
     ../../profiles/binary-cache.nix
     ./disko-config.nix
     ./sops.nix
@@ -40,6 +40,8 @@ in
 
   services.k3s.nodeName = "oracle-in-arm1";
   services.k3s.nodeIP = "100.117.227.112";
+  # Bootstraps the embedded-etcd cluster; the other servers join this host.
+  services.k3s.clusterInit = true;
 
   nixpkgs.hostPlatform = lib.mkDefault "aarch64-linux";
   system.stateVersion = "26.05";

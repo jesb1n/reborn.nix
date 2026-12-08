@@ -230,6 +230,10 @@
           disko.nixosModules.disko
           sops-nix.nixosModules.sops
           ./hosts/rpi/configuration.nix
+          # rpi is a k3s server alongside two nixpkgs-unstable hosts; its own
+          # nixpkgs (nixos-raspberrypi tracks stable) ships an older k3s minor.
+          # Keep every control-plane node on the same k3s build.
+          { services.k3s.package = nixpkgs-unstable.legacyPackages.aarch64-linux.k3s; }
         ];
       };
 

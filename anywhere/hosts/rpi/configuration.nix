@@ -1,4 +1,4 @@
-# hosts/rpi/configuration.nix — Raspberry Pi 4 k3s worker
+# hosts/rpi/configuration.nix — Raspberry Pi 4 k3s server
 #
 # Host-specific settings only. Shared config comes from profiles where the
 # Raspberry Pi boot path does not need special handling.
@@ -14,8 +14,7 @@ in
   imports = [
     ../../profiles/base.nix
     ../../profiles/tailscale.nix
-    ../../profiles/k3s-agent.nix
-    ../../profiles/pihole.nix
+    ../../profiles/k3s-server.nix
     ./disko-config.nix
     ./sops.nix
   ];
@@ -161,23 +160,8 @@ in
     "--advertise-routes=10.0.0.0/24"
   ];
 
-  # Pi-hole — network-wide DNS filtering for the tailnet and the home LAN,
-  # forwarding over DNS-over-TLS to Cloudflare. Gated on the host secrets file
-  # because the dashboard password comes from it; without it the module would
-  # reference a secret sops-nix cannot render.
-  #
-  # After the first deploy, set the tailnet to use it:
-  #   Tailscale admin → DNS → Global nameserver 100.118.166.120
-  #                         → "Override local DNS" on
-  fleet.pihole = lib.mkIf hasHostSecretsFile {
-    enable = true;
-    tailscaleIP = "100.118.166.120";
-    # end0 is down; the Pi is on wi-fi. Change this if it moves to ethernet.
-    lanInterface = "wlan0";
-    webPort = 8081;
-  };
-
-  # k3s — worker in the s145-rooted cluster.
+  # k3s — one of three embedded-etcd servers; joins oracle-in-arm1. etcd on the
+  # SD card is the weak point: watch for leader elections and slow fsyncs.
   services.k3s.nodeName = "rpi";
   services.k3s.nodeIP = "100.118.166.120";
   systemd.services.k3s.serviceConfig.ExecCondition =
