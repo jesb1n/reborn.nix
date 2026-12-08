@@ -100,3 +100,9 @@ Servers rolled one at a time, waiting for `Ready` between them; micros in parall
 **Correction.** The 2026-11-22 to 24 entry says the s145 salvage is on pro-darwin; it is in `/Users/duck/s145-salvage/` (and `/Users/duck/k3s-backup/`) on air-darwin.
 
 **Open.** Traefik rollout to the servers was still building when this was committed (`sops-install-secrets` compiles on the builder because builders do not substitute from caches); `g1.beijns.eu.org` and `v1.beijns.eu.org` still point at s145's Tailscale IP.
+
+## 2026-12-08: Traefik on the new control plane; startup warnings fixed
+
+**What.** Traefik (k3s-bundled, 3.7.13) came up on `oracle-in-arm1` from `profiles/traefik.nix` and issued a Let's Encrypt certificate for `g1.beijns.eu.org` (DNS: `v1` → `100.117.227.112`, `g1` a CNAME to it). Its log then warned that `aliasHeadersStrategy` was unset on every entrypoint and that `kubernetescrd.safeNaming` was off. Added `--entryPoints.{web,websecure,traefik,metrics}.http.aliasHeadersStrategy=delete` (drops headers whose names alias another, e.g. `X_Auth_User`) and `--providers.kubernetescrd.safeNaming=true` (no IngressRoute references generated names). Rolled to the three servers one at a time, waiting for `Ready` between them.
+
+**Verification.** New Traefik pod on `oracle-in-arm1` logs no alias-header or safe-naming warnings (one informational "encoded characters" notice remains, left as is); `https://g1.beijns.eu.org/login` returns 200 with a verified LE certificate (expires 2027-03-08); all three servers `Ready`.

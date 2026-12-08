@@ -67,6 +67,16 @@ let
           - "--certificatesresolvers.cloudflare.acme.dnschallenge=true"
           - "--certificatesresolvers.cloudflare.acme.dnschallenge.provider=cloudflare"
           - "--certificatesresolvers.cloudflare.acme.dnschallenge.resolvers=1.1.1.1:53,8.8.8.8:53"
+          # Drop request headers whose names alias another header (X_Auth_User
+          # for X-Auth-User), so clients cannot spoof headers Traefik sets for
+          # backends that normalise names. One per entrypoint; unset = warning.
+          - "--entryPoints.web.http.aliasHeadersStrategy=delete"
+          - "--entryPoints.websecure.http.aliasHeadersStrategy=delete"
+          - "--entryPoints.traefik.http.aliasHeadersStrategy=delete"
+          - "--entryPoints.metrics.http.aliasHeadersStrategy=delete"
+          # Collision-safe names for routers/services generated from CRDs
+          # (recommended for new setups; nothing here references generated names).
+          - "--providers.kubernetescrd.safeNaming=true"
         # Metrics endpoint only. The ServiceMonitor needs the Prometheus
         # Operator CRDs; enable it again once monitoring is reinstalled, or
         # the chart install fails.
