@@ -125,3 +125,13 @@ Append-only. One `## YYYY-MM-DD: title` per decision with context, options, choi
 **Decision.** (a), with the recommendations in `docs/GARAGE-PLAN.md`: one zone per region, replication 3, 30 GB per node, tailnet-only, no public S3 endpoint and no off-site copy to R2 (user's call). Running outside k8s keeps storage up through cluster trouble and lets it hold the etcd snapshots without a circular dependency.
 
 **Consequences.** ~56 GiB usable that survives a node or a whole region. Writes from Frankfurt/London are fast (~20 ms quorum); Mumbai clients pay 160–230 ms. Garage has no object versioning and there is no off-site copy, so history must come from the clients (restic, Litestream, k3s snapshot retention). Pods on the micros get ~150 MiB less. Immich still needs a filesystem and stays parked.
+
+## 2026-12-09: Vaultwarden backups to Cloudflare R2 with ttionya/vaultwarden-backup
+
+**Context.** Vaultwarden is the one app whose data must not be lost. The Garage plan had it streaming to Garage with Litestream; an older, never-implemented plan (`.opencode/plans/BACKUP-PLAN.md`: K8up + `rclone serve restic` to Google Drive, Flux/s145-era) is obsolete.
+
+**Options.** (a) Litestream to Garage (plan step 3). (b) `ttionya/vaultwarden-backup` (MIT, purpose-built: online SQLite backup plus attachments, sends, RSA keys and config, 7z-encrypted, rclone upload) to R2. (c) K8up/restic.
+
+**Decision.** (b) to Cloudflare R2, chosen by the user: off the cluster and off OCI, so it survives losing `oracle-in-arm1`, Garage, or the whole cluster. Two sidecars because the tool only keeps "N days": every 3 h kept 1 day, daily kept 14 days (user's retention). A CronJob restores the newest archive every 6 h and checks it. Bucket-scoped R2 token (`vaultwarden-backup-rclone`); credentials and the archive password only in sops (and the password in 1Password). Supersedes plan step 3 of `docs/GARAGE-PLAN.md` for Vaultwarden.
+
+**Consequences.** Worst-case loss is the last 3 hours of changes (clients keep an offline copy). The archive password is a single point of failure for the backups. Failures raise `KubeJobFailed`, but nothing delivers alerts yet (notifications are a roadmap item).

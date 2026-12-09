@@ -17,8 +17,9 @@ spec:
       labels:
         app: vaultwarden
     spec:
+      # local-path volume: the data lives on this node (see README.md).
       nodeSelector:
-        kubernetes.io/hostname: s145
+        kubernetes.io/hostname: oracle-in-arm1
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -27,15 +28,18 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
       containers:
         - name: vaultwarden
-          image: vaultwarden/server:1.37.3
+          image: vaultwarden/server:1.37.5
           ports:
             - containerPort: 8080
               name: http
           env:
             - name: DOMAIN
               value: "https://v1.beijns.eu.org"
+            # Tailnet-only (v1 resolves to oracle-in-arm1's Tailscale IP).
+            # Open while the instance is being tested; set to "false" before
+            # the real data is imported (README.md).
             - name: SIGNUPS_ALLOWED
-              value: "false"
+              value: "true"
             - name: TZ
               value: "Asia/Kolkata"
             - name: ADMIN_TOKEN
@@ -71,7 +75,102 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+
+        # Backups to Cloudflare R2 with ttionya/vaultwarden-backup: an online
+        # SQLite backup plus attachments, sends, RSA keys and config.json, in
+        # a password-protected 7z archive. Two schedules, two folders:
+        #   3h/    every 3 hours, kept 1 day
+        #   daily/ once a day,    kept 14 days
+        # The tool only knows "keep N days", hence two sidecars. They mount
+        # /data read-write because reading a WAL-mode SQLite database needs
+        # its -shm file. Shared settings are in configmap.yaml.
+        - name: backup-3h
+          image: ttionya/vaultwarden-backup:1.27.3
+          env:
+            - name: CRON
+              value: "0 */3 * * *"
+            - name: RCLONE_REMOTE_DIR
+              value: "/vaultwarden-backup/3h/"
+            - name: BACKUP_KEEP_DAYS
+              value: "1"
+            - name: BACKUP_FILE_SUFFIX
+              value: "%Y%m%d-%H%M"
+            - name: DISPLAY_NAME
+              value: "vaultwarden-3h"
+          envFrom:
+            - configMapRef:
+                name: vaultwarden-backup
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: backup-config
+              mountPath: /config/rclone
+              readOnly: true
+            - name: scratch-3h
+              mountPath: /bitwarden
+              subPath: bitwarden
+            - name: scratch-3h
+              mountPath: /tmp
+              subPath: tmp
+        - name: backup-daily
+          image: ttionya/vaultwarden-backup:1.27.3
+          env:
+            # 03:30 IST, clear of the 3-hourly run at 03:00.
+            - name: CRON
+              value: "30 3 * * *"
+            - name: RCLONE_REMOTE_DIR
+              value: "/vaultwarden-backup/daily/"
+            - name: BACKUP_KEEP_DAYS
+              value: "14"
+            - name: DISPLAY_NAME
+              value: "vaultwarden-daily"
+          envFrom:
+            - configMapRef:
+                name: vaultwarden-backup
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: backup-config
+              mountPath: /config/rclone
+              readOnly: true
+            - name: scratch-daily
+              mountPath: /bitwarden
+              subPath: bitwarden
+            - name: scratch-daily
+              mountPath: /tmp
+              subPath: tmp
       volumes:
         - name: data
           persistentVolumeClaim:
             claimName: vaultwarden-data
+        # rclone.conf (the R2 remote) and zip-password, from
+        # vaultwarden-backup-secret.yaml (sops, applied by `just deploy`).
+        # 0440: owned root:1000 through fsGroup, readable by UID 1000 only.
+        - name: backup-config
+          secret:
+            secretName: vaultwarden-backup
+            defaultMode: 0440
+        - name: scratch-3h
+          emptyDir: {}
+        - name: scratch-daily
+          emptyDir: {}

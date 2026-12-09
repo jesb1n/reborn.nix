@@ -21,7 +21,7 @@ k8s/
 ├── cloudflared/           Cloudflare Tunnel connector (Deployment, 3 replicas)
 ├── care/                  CARE test instance for plugs (built images, pinned to oracle-eu-arm1; not in deploy-all)
 ├── garage/                Service + EndpointSlice and monitoring for Garage on the micros (Garage itself is NixOS: profiles/garage.nix)
-├── vaultwarden/           Parked — not deployed; waits for a storage design
+├── vaultwarden/           Vaultwarden on oracle-in-arm1, backups to R2 (not in deploy-all)
 └── immich/                Parked — not deployed; still Flux HelmRelease + retired-host hostPath PVs, must be converted
 ```
 

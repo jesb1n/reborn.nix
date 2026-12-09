@@ -173,3 +173,10 @@ creation_rules:
       - age:
           - *pro_darwin
           - *mark
+
+  - path_regex: k8s/vaultwarden/vaultwarden-backup-secret.yaml
+    encrypted_regex: "^(data|stringData)$"
+    key_groups:
+      - age:
+          - *pro_darwin
+          - *mark

@@ -1,0 +1,17 @@
+# Settings shared by the backup sidecars (deployment.yaml) and the
+# verification CronJob (verify-cronjob.yaml).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vaultwarden-backup
+  namespace: vaultwarden
+data:
+  DATA_DIR: /data
+  RCLONE_REMOTE_NAME: R2
+  RCLONE_CONFIG: /config/rclone/rclone.conf
+  ZIP_ENABLE: "TRUE"
+  ZIP_TYPE: 7z
+  ZIP_PASSWORD_FILE: /config/rclone/zip-password
+  TIMEZONE: Asia/Kolkata
+  # The image keeps its crontab in $HOME; UID 1000 has no home directory.
+  HOME: /tmp

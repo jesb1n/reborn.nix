@@ -107,7 +107,8 @@ Deployment is push-based; nothing in the cluster watches Git. Each app is a kust
 | --- | --- |
 | `monitoring` | kube-prometheus-stack `HelmChart`, pinned to `oracle-in-arm1` |
 | `cloudflared` | Cloudflare Tunnel connector, Deployment with 3 replicas |
-| `vaultwarden` | Parked: waits for a storage design |
+| `garage` | Service + EndpointSlice and monitoring for Garage, which runs as a NixOS service on the micros |
+| `vaultwarden` | One pod on `oracle-in-arm1` (SQLite, local-path), tailnet-only at `v1.beijns.eu.org`; backups to Cloudflare R2 every 3 h and daily, verified every 6 h |
 | `immich` | Parked: must be converted from its old Flux/s145 manifests before use |
 
 ### Ingress

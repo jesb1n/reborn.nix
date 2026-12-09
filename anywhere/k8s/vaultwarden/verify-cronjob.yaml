@@ -1,0 +1,91 @@
+# Proves the backups are usable, not just present: every 6 hours, fetch the
+# newest 3-hourly archive from R2, decrypt it with the archive password and
+# check the SQLite database and RSA keys. A failed Job raises
+# kube-prometheus-stack's KubeJobFailed alert.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: vaultwarden-backup-verify
+  namespace: vaultwarden
+spec:
+  schedule: "15 */6 * * *"
+  timeZone: Asia/Kolkata
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 900
+      template:
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1100
+            runAsGroup: 1100
+            fsGroup: 1100
+          containers:
+            - name: verify
+              image: ttionya/vaultwarden-backup:1.27.3
+              envFrom:
+                - configMapRef:
+                    name: vaultwarden-backup
+              env:
+                - name: TZ
+                  value: UTC
+                - name: MAX_AGE_3H
+                  value: "14400"
+                - name: MAX_AGE_DAILY
+                  value: "93600"
+              command: ["/bin/bash", "-c"]
+              args:
+                - |
+                  set -euo pipefail
+                  fail() { echo "FAIL: $*"; exit 1; }
+                  newest() { rclone lsf --format tp --separator ';' "R2:vaultwarden-backup/$1/" | sort | tail -1; }
+                  age() { echo $(( $(date +%s) - $(date -d "${1%%;*}" +%s) )); }
+
+                  n=$(newest 3h); [ -n "$n" ] || fail "no backups in 3h/"
+                  a=$(age "$n"); echo "newest 3h backup: ${n#*;} (${a}s old)"
+                  [ "$a" -le "$MAX_AGE_3H" ] || fail "newest 3h backup is older than ${MAX_AGE_3H}s"
+
+                  d=$(newest daily)
+                  if [ -n "$d" ]; then
+                    a=$(age "$d"); echo "newest daily backup: ${d#*;} (${a}s old)"
+                    [ "$a" -le "$MAX_AGE_DAILY" ] || fail "newest daily backup is older than ${MAX_AGE_DAILY}s"
+                  else
+                    echo "no daily backup yet (first one at 03:30 IST)"
+                  fi
+
+                  mkdir -p /tmp/x
+                  rclone copyto "R2:vaultwarden-backup/3h/${n#*;}" /tmp/b.7z
+                  7z x -p"$(cat "$ZIP_PASSWORD_FILE")" -o/tmp/x /tmp/b.7z > /dev/null || fail "cannot decrypt ${n#*;}"
+                  db=$(ls /tmp/x/db.*.sqlite3 2>/dev/null | head -1); [ -n "$db" ] || fail "no database in archive"
+                  [ "$(sqlite3 "$db" 'PRAGMA integrity_check;')" = ok ] || fail "database integrity check failed"
+                  ls /tmp/x | grep -q '^rsakey\.' || fail "no RSA keys in archive"
+                  echo "OK: $(ls /tmp/x | tr '\n' ' ')"
+                  echo "users=$(sqlite3 "$db" 'select count(*) from users;') ciphers=$(sqlite3 "$db" 'select count(*) from ciphers;')"
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: backup-config
+                  mountPath: /config/rclone
+                  readOnly: true
+                - name: scratch
+                  mountPath: /tmp
+          volumes:
+            - name: backup-config
+              secret:
+                secretName: vaultwarden-backup
+                defaultMode: 0440
+            - name: scratch
+              emptyDir: {}

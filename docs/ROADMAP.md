@@ -19,7 +19,11 @@ Cluster: `oracle-in-arm1` (clusterInit), `oracle-eu-arm1`, `rpi` as embedded-etc
 - [ ] pro-darwin: grant the terminal App Management permission and re-run `darwin-rebuild switch` (home-manager part aborted 2026-12-08)
 - [ ] nuc7i3 back online: clear its old k3s state, deploy it as agent + x86_64 builder
 - [x] Storage design for stateful apps: Garage on the six micros, three zones, ~56 GiB usable (`docs/GARAGE-PLAN.md`, 2026-12-09)
-- [ ] Garage consumers: k3s etcd snapshots to S3, then restic for Grafana's PVC, then Vaultwarden with Litestream (restore from `/Users/duck/s145-salvage/` on air-darwin)
+- [x] Garage consumer 1: k3s etcd snapshots to S3 (bucket `k3s-etcd`, 2026-12-09)
+- [ ] Garage consumer 2: restic for Grafana's PVC; test a restore of an etcd snapshot from Garage on a throwaway node
+- [x] Vaultwarden deployed fresh on `oracle-in-arm1` with backups to R2 (3-hourly kept 1 day, daily kept 14 days), verify job and a restore drill passed (2026-12-09)
+- [ ] Vaultwarden: import the old data from `/Users/duck/s145-salvage/` on air-darwin, close signups, backup + verify right after
+- [ ] Notifications: ntfy for backup failures and Alertmanager alerts, plus a dead man's switch (Healthchecks.io) for "no backup in 4 h"
 - [ ] Immich: still needs a filesystem for its library (Garage only for its backups); convert its HelmRelease to a `HelmChart`, drop the s145 `hostPath` PVs
 - [ ] Check the home router's DHCP DNS does not still point at the Pi's LAN address
 - [ ] Watch etcd for a week (leader changes, lease losses, slow fdatasync — rpi's SD card most of all); on 2026-12-08 k3s on oracle-in-arm1 lost its lease once under load (journal). If it recurs, consider the Frankfurt member's latency or moving the third server closer

@@ -1,6 +1,6 @@
 # Garage on the micros: storage plan
 
-Status: **Garage live** (2026-12-09): six nodes, three zones, monitored; consumers not wired yet. Answers the roadmap item
+Status: **Garage live** (2026-12-09): six nodes, three zones, monitored; consumer 1 (k3s etcd snapshots) wired, 2 and 3 pending. Answers the roadmap item
 "Storage design for stateful apps (no node has a large disk now)".
 
 ## Goal
@@ -69,10 +69,9 @@ backups too.
    snapshots sit on the servers themselves.
 2. **restic backups of local-path volumes** (bucket `restic`): CronJobs for
    Grafana's PVC. The CARE instance gets no backups (disposable).
-3. **Vaultwarden** (bucket `vaultwarden`): un-park it with SQLite on a pinned
-   local-path PVC plus Litestream streaming the database to Garage, and
-   attachments backed up by restic. Restore from `/Users/duck/s145-salvage/` on
-   air-darwin.
+3. ~~**Vaultwarden** to Garage with Litestream~~ — superseded 2026-12-09:
+   Vaultwarden backs up to Cloudflare R2 instead (decision 2026-12-09,
+   `anywhere/k8s/vaultwarden/README.md`).
 4. Later, as needed: CARE file uploads instead of VersityGW, Loki or
    Prometheus long-term storage. **Immich stays parked**: it needs a
    filesystem for its library, so Garage can only hold its backups.
