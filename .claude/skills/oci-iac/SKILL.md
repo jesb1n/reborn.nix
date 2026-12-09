@@ -1,6 +1,6 @@
 ---
 name: oci-iac
-description: Plan and apply OpenTofu changes to the Oracle Cloud infrastructure in IaC/ (VCNs, subnets, security lists, IPv6, ARM and micro instances) for the beijns (Mumbai) and beijnseu (Frankfurt) environments. Use whenever the user wants to change, add, resize, re-provision, import or inspect anything in OCI; open or close a port or firewall rule; run tofu or terraform plan/apply/init/state; edit tfvars; deal with state, locks or the R2 backend; or debug an OCI auth or session error - even if they say "terraform" or just "open port 443 on the Oracle boxes".
+description: Plan and apply OpenTofu changes to the Oracle Cloud infrastructure in IaC/ (VCNs, subnets, security lists, IPv6, ARM and micro instances) for the beijns (Mumbai), beijnseu (Frankfurt) and beijnsuk (London) environments. Use whenever the user wants to change, add, resize, re-provision, import or inspect anything in OCI; open or close a port or firewall rule; run tofu or terraform plan/apply/init/state; edit tfvars; deal with state, locks or the R2 backend; or debug an OCI auth or session error - even if they say "terraform" or just "open port 443 on the Oracle boxes".
 ---
 
 # OCI infrastructure (OpenTofu)
@@ -14,8 +14,9 @@ has none of that, and a plaintext tfvars file must never exist.
 |---|---|---|
 | `beijns` (default) | Mumbai, the `oracle-in-*` hosts | `beijns.tfstate` |
 | `beijnseu` | Frankfurt, the `oracle-eu-*` hosts | `beijnseu.tfstate` |
+| `beijnsuk` | London (separate tenancy, VCN `10.20.0.0/16`) | `beijnsuk.tfstate` |
 
-The same `.tf` files serve both, so most changes need a plan and an apply per
+The same `.tf` files serve all three, so most changes need a plan and an apply per
 environment. Always pass `ENV=` explicitly; the default silently targets
 Mumbai.
 
@@ -27,7 +28,7 @@ k3s, firewall inside the host) is NixOS config under `anywhere/`.
 ```bash
 make -C IaC fmt && tofu -chdir=IaC validate          # static; no credentials needed
 make -C IaC ENV=beijnseu check-auth                   # see "Auth" below
-make -C IaC ENV=beijnseu init                         # required when switching ENV: one .terraform dir, two state keys
+make -C IaC ENV=beijnseu init                         # required when switching ENV: one .terraform dir, one state key per env
 make -C IaC ENV=beijnseu plan
 ```
 

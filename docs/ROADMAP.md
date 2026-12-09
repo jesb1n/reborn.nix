@@ -12,6 +12,8 @@ Cluster: `oracle-in-arm1` (clusterInit), `oracle-eu-arm1`, `rpi` as embedded-etc
 - [x] Traefik on the servers (`profiles/traefik.nix`), pinned to `oracle-in-arm1`; Let's Encrypt via DNS-01 works, startup warnings fixed (2026-12-08)
 - [x] `just deploy-all` (monitoring, cloudflared) and verify each (2026-12-08)
 - [x] CARE test instance for plugs (`k8s/care`, `care.beijns.eu.org`, public via the tunnel), with the passkey plugs (2026-12-08)
+- [x] London tenancy (`IaC` env `beijnsuk`, VCN `10.20.0.0/16`); `oracle-uk-micro{1,2}` on NixOS, joined and tainted (2026-12-09)
+- [ ] `oracle-uk-arm-instance`: launch when London has A1 capacity (loop running), then IPv6 pass, clean plan, onboard as NixOS host (decide agent vs. builder)
 - [ ] CARE: browser checks of the passkey plugs (handover §4); a Cloudflare Cache Rule so `/mfe-plugs/*` keeps the origin's `no-cache` on `remoteEntry.js`
 - [ ] air-darwin: generate `~/.ssh/nix-builder_ed25519`, add its `.pub` to `profiles/nix-builder.nix`, deploy the builders, `darwin-rebuild switch` on air-darwin
 - [ ] pro-darwin: grant the terminal App Management permission and re-run `darwin-rebuild switch` (home-manager part aborted 2026-12-08)

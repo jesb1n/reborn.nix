@@ -114,4 +114,28 @@
     remoteBuild = true;
     fastConnection = true;
   };
+
+  oracle-uk-micro1 = {
+    system = "x86_64-linux";
+    role = "agent";
+    class = "micro";
+    wave = "workers";
+    order = 90;
+    activationTimeout = 600;
+    confirmTimeout = 60;
+    remoteBuild = false;
+    fastConnection = true;
+  };
+
+  oracle-uk-micro2 = {
+    system = "x86_64-linux";
+    role = "agent";
+    class = "micro";
+    wave = "workers";
+    order = 100;
+    activationTimeout = 600;
+    confirmTimeout = 60;
+    remoteBuild = false;
+    fastConnection = true;
+  };
 }

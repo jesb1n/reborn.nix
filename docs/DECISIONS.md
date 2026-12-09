@@ -105,3 +105,13 @@ Append-only. One `## YYYY-MM-DD: title` per decision with context, options, choi
 **Decision.** (b), chosen by the user, with no backups or redundancy (plain `local-path`). Namespace `care`, everything pinned to `oracle-eu-arm1`. Plugs are listed in two files: `plugs.json` (backend, which is both the `ADDITIONAL_PLUGS` build arg and the runtime env) and `fe-plugs.json` (frontend). All frontend plugs are built into one nginx image and served at `/mfe-plugs/<slug>/` on the CARE origin, so no CORS or CSP changes are needed. Public through the Cloudflare Tunnel to Traefik over HTTPS.
 
 **Consequences.** Building takes Docker on a Mac and an SSH upload to the node; there is no registry and no CI. The `:local` images exist only on `oracle-eu-arm1`. The data is disposable.
+
+## 2026-12-09: Third OCI tenancy (`beijnsuk`, London) as another IaC environment
+
+**Context.** The user opened a new OCI account and wants the same infrastructure there.
+
+**Options.** (a) A third tfvars/state pair on the same `.tf` files, as `beijns`/`beijnseu`. (b) A module per region. (c) Hand-built resources.
+
+**Decision.** (a): `ENV=beijnsuk`, state `beijnsuk.tfstate` in the same R2 bucket, same shapes (A1 2/12 + two micros). VCN CIDRs are kept non-overlapping (`10.10/16` Mumbai, `10.0/16` Frankfurt, `10.20/16` London; not `10.42/10.43`, the k3s pod/service ranges) so the VCNs could be peered later. The ARM instance's AD became a variable because A1 capacity is per AD. The London micros join the existing cluster as `tiny` agents, like the other micros.
+
+**Consequences.** Every IaC change now needs a plan and apply per three envs. New 1 GB micros on Ubuntu's 7.0 kernel need a one-off boot into 6.8 before `nixos-anywhere` (runbook).

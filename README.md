@@ -8,7 +8,7 @@ This repository is operator-specific. It is useful as a reference, but values su
 
 | Path | Purpose |
 | --- | --- |
-| [`IaC/`](IaC/) | OpenTofu configuration for OCI networks and compute in the `beijns` and `beijnseu` environments |
+| [`IaC/`](IaC/) | OpenTofu configuration for OCI networks and compute in the `beijns`, `beijnseu` and `beijnsuk` environments |
 | [`anywhere/`](anywhere/) | NixOS and nix-darwin flake, deploy-rs targets, SOPS declarations, and Kubernetes resources |
 | [`anywhere/k8s/`](anywhere/k8s/) | Kubernetes application manifests, applied with [`anywhere/justfile`](anywhere/justfile) |
 | [`docs/`](docs/) | Architecture, prerequisites, setup, and CI/CD guidance |
@@ -49,7 +49,7 @@ tofu -chdir=IaC validate
 make -C IaC ENV=beijns plan
 ```
 
-Use `ENV=beijnseu` for Europe. `deploy` changes OCI resources and must follow plan review.
+Use `ENV=beijnseu` for Frankfurt and `ENV=beijnsuk` for London. `deploy` changes OCI resources and must follow plan review.
 
 ### NixOS fleet
 

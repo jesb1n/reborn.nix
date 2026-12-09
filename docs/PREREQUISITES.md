@@ -6,7 +6,7 @@ This repository operates existing, personal infrastructure. It is not a turnkey 
 
 You need authorized access to:
 
-- the OCI tenancies, compartments, and regions represented by `beijns` and `beijnseu`;
+- the OCI tenancies, compartments, and regions represented by `beijns`, `beijnseu` and `beijnsuk`;
 - OCI CLI SecurityToken profiles with those names in `~/.oci/config`;
 - the Tailscale network containing the fleet;
 - the SOPS age identity configured by `SOPS_AGE_KEY_FILE`;
@@ -48,6 +48,7 @@ The provider uses `auth = "SecurityToken"`; API-key environment variables are no
 ```bash
 make -C IaC ENV=beijns check-auth
 make -C IaC ENV=beijnseu check-auth
+make -C IaC ENV=beijnsuk check-auth
 ```
 
 The command opens OCI session authentication when a profile has expired. Never commit OCI session tokens or generated private keys.

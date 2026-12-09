@@ -148,6 +148,6 @@ care-register-fe-plugs:
 
 # Taint the 1 GB micros; the taint is not in NixOS and is lost when a node re-registers.
 taint-tiny:
-    for n in oracle-eu-micro1 oracle-eu-micro2 oracle-in-micro1 oracle-in-micro2; do \
+    for n in oracle-eu-micro1 oracle-eu-micro2 oracle-in-micro1 oracle-in-micro2 oracle-uk-micro1 oracle-uk-micro2; do \
       kubectl taint node "$n" tiny=true:NoSchedule --overwrite; \
     done

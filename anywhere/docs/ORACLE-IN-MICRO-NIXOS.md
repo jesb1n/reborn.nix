@@ -250,6 +250,42 @@ Then update SOPS with a **reusable** auth key for future installs.
 4. `accept-flake-config` (user `nix.conf` or `profiles/base.nix`) avoids ignored
    flake substituters / from-source builds on Nix 2.34+.
 
+## December 2026: London micros (`oracle-uk-micro{1,2}`)
+
+s145 is retired and `nuc7i3` was offline, so `oracle-eu-micro2` was the runner.
+It cannot evaluate the flake in 1 GB, so the Mac evaluates and the micro only
+builds and pushes:
+
+```bash
+# on the Mac, from anywhere/: build on the runner's store
+nix build --eval-store auto --store ssh-ng://duck@oracle-eu-micro2 --no-link --print-out-paths \
+  .#nixosConfigurations.<host>.config.system.build.toplevel \
+  .#nixosConfigurations.<host>.config.system.build.diskoScriptNoDeps
+nix build --eval-store auto --store ssh-ng://duck@oracle-eu-micro2 --no-link --print-out-paths \
+  --inputs-from . nixos-anywhere#packages.x86_64-linux.default
+# on the runner (its public IP must be in the target VCN's SSH allowlist)
+nixos-anywhere --store-paths <disko> <toplevel> -i <temp key> --target-host ubuntu@<ip> \
+  --copy-host-keys --extra-files <dir with var/lib/sops-nix/key.txt> \
+  --kexec https://github.com/nix-community/nixos-images/releases/download/nixos-25.05/nixos-kexec-installer-noninteractive-x86_64-linux.tar.gz \
+  --kexec-extra-flags --kexec-syscall
+```
+
+**Kexec on Ubuntu's 7.0 kernel fails on 1 GB.** New London instances booted
+`7.0.0-1013-oracle`. With 2 G swap and idle services stopped, every attempt
+died in kexec: the 25.11 image (418 MB) and the 25.05 image (348 MB), with
+`kexec_load` and `kexec_file_load`, and right after a fresh boot
+(`kexec_load failed: Out of memory`, `page allocation failure: order:0`).
+Installing `linux-image-6.8.0-1071-oracle` + `linux-modules-…` with `dpkg`
+(the debs fetched on the runner; the regional Ubuntu mirror was crawling) and
+booting it once with `grub-reboot` fixed it: the next kexec of the 25.05 image
+worked on both hosts. The Ubuntu disk is wiped anyway, so the kernel change is
+throwaway.
+
+New hosts start with `tailscaleIP = null` in their `configuration.nix`, which
+keeps k3s off; after the first join, set it to the host's Tailscale IP and
+deploy (`deploy --skip-checks --remote-build`), so the node registers with the
+right address the first time.
+
 ## Related
 
 - [../README.md](../README.md) — general tiny-node nixos-anywhere overview

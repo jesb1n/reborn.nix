@@ -27,11 +27,12 @@ sops -d IaC/secrets/beijns.env >/dev/null
 
 ## 3. Configure OCI CLI Sessions
 
-Create OCI CLI profiles named `beijns` and `beijnseu` using the authorized tenancy identities. The OpenTofu provider consumes OCI SecurityToken sessions, not an inline PEM variable.
+Create OCI CLI profiles named `beijns`, `beijnseu` and `beijnsuk` using the authorized tenancy identities. The OpenTofu provider consumes OCI SecurityToken sessions, not an inline PEM variable.
 
 ```bash
 make -C IaC ENV=beijns check-auth
 make -C IaC ENV=beijnseu check-auth
+make -C IaC ENV=beijnsuk check-auth
 ```
 
 Re-run `check-auth` whenever OCI reports an expired or invalid session.
@@ -45,7 +46,7 @@ tofu -chdir=IaC validate
 make -C IaC ENV=beijns plan
 ```
 
-`init` decrypts the selected tfvars and backend credentials only for the command, sets the state key to `<environment>.tfstate`, and selects the matching OCI profile. Repeat with `ENV=beijnseu` for Europe.
+`init` decrypts the selected tfvars and backend credentials only for the command, sets the state key to `<environment>.tfstate`, and selects the matching OCI profile. Repeat with `ENV=beijnseu` (Frankfurt) and `ENV=beijnsuk` (London).
 
 Review plans for replacements, public IP changes, boot-volume changes, and unexpected cross-environment resources. Apply only after review:
 

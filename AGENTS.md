@@ -15,7 +15,7 @@ Primary rulebook for any agent in this repo. `CLAUDE.md` adds Claude-Code-only n
 
 | Path | What |
 |---|---|
-| `IaC/` | OpenTofu for OCI (VCN, subnets, instances). Envs: `beijns` = Mumbai, `beijnseu` = Frankfurt |
+| `IaC/` | OpenTofu for OCI (VCN, subnets, instances). Envs: `beijns` = Mumbai (`10.10.0.0/16`), `beijnseu` = Frankfurt (`10.0.0.0/16`), `beijnsuk` = London (`10.20.0.0/16`; VCN CIDRs must not overlap) |
 | `anywhere/` | Standalone Nix flake: NixOS fleet (deploy-rs), two nix-darwin Macs, k3s workloads applied with `just`. **Run Nix and `just` commands from here** |
 | `anywhere/k8s/<app>/` + `anywhere/justfile` | App manifests (kustomize) and the recipes that apply them |
 | `docs/ROADMAP.md`, `docs/DECISIONS.md`, `docs/JOURNAL.md` | Intent, why, and what happened — see **Keep the record** above |
@@ -26,10 +26,10 @@ Primary rulebook for any agent in this repo. `CLAUDE.md` adds Claude-Code-only n
 | `nuc7i3` | x86_64 | k3s agent, x86_64 builder | `100.119.33.56` |
 | `oracle-eu-arm1` | aarch64 | k3s server, aarch64 builder, nix-serve cache | `100.84.230.4` |
 | `oracle-in-arm1` | aarch64 | k3s server (`clusterInit`; agents and other servers join it) | `100.117.227.112` |
-| `oracle-{eu,in}-micro{1,2}` | x86_64 | k3s agents, 1 GB RAM, tainted `tiny` | eu1 `100.96.237.114`, eu2 `100.67.95.26`, in1 `100.79.237.15`, in2 `100.91.37.26` |
+| `oracle-{eu,in,uk}-micro{1,2}` | x86_64 | k3s agents, 1 GB RAM, tainted `tiny` | eu1 `100.96.237.114`, eu2 `100.67.95.26`, in1 `100.79.237.15`, in2 `100.91.37.26`, uk1 `100.116.44.65`, uk2 `100.66.45.77` |
 | `rpi` (Pi 4, Wi-Fi only, SD card) | aarch64 | k3s server | `100.118.166.120` |
 
-**Restructure in progress** (`docs/ROADMAP.md` "Homelab restructure"): the cluster (3 servers + 4 micros) is live; `nuc7i3` is offline and has not joined; apps are not deployed yet. `s145` is retired (2026-12-08) and no longer in the repo.
+**Restructure in progress** (`docs/ROADMAP.md` "Homelab restructure"): the cluster (3 servers + 6 micros) is live; `nuc7i3` is offline and has not joined; apps are not deployed yet. `s145` is retired (2026-12-08) and no longer in the repo.
 
 Also `pro-darwin` / `air-darwin` (`darwinConfigurations`, never deploy-rs nodes) and `travelmate` (Plasma laptop on stable `nixpkgs`; no sops, k3s or deploy node — never add it to `lib/fleet.nix`).
 
@@ -75,7 +75,7 @@ just taint-tiny        # re-apply tiny=true:NoSchedule to the four micros
 
 ```bash
 make -C IaC fmt && tofu -chdir=IaC validate        # fmt touches only *.tf (recursive tofu fmt would hit encrypted tfvars)
-make -C IaC ENV=<beijns|beijnseu> check-auth|init|plan|deploy   # deploy = apply; TARGET=<addr> limits an apply
+make -C IaC ENV=<beijns|beijnseu|beijnsuk> check-auth|init|plan|deploy   # deploy = apply; TARGET=<addr> limits an apply
 ```
 
 ### Lint
@@ -84,14 +84,14 @@ make -C IaC ENV=<beijns|beijnseu> check-auth|init|plan|deploy   # deploy = apply
 
 ## Nix fleet
 
-- **`lib/fleet.nix` is the inventory** (system, role, wave, order, timeouts, `remoteBuild`, `fastConnection`). `deploy.nodes` and `#fleet` derive from it; `nixosConfigurations` in `flake.nix` are hand-listed. Adding a host touches `lib/fleet.nix`, `flake.nix`, `hosts/<name>/`, `.sops.yaml`, and the host count in `tests/fleet-invariants.nix` (currently 8).
+- **`lib/fleet.nix` is the inventory** (system, role, wave, order, timeouts, `remoteBuild`, `fastConnection`). `deploy.nodes` and `#fleet` derive from it; `nixosConfigurations` in `flake.nix` are hand-listed. Adding a host touches `lib/fleet.nix`, `flake.nix`, `hosts/<name>/`, `.sops.yaml`, and the host count in `tests/fleet-invariants.nix` (currently 10).
 - Fleet hosts use `nixpkgs-unstable`; stable `nixpkgs` is for the devShell and `travelmate`. `rpi` uses `nixos-raspberrypi.lib.nixosSystem` and keeps activationTimeout 900 / confirmTimeout 180 (Wi-Fi reassociation) — don't normalize.
 - Shared config lives in `profiles/`; hosts set only hostname, k3s nodeName/nodeIP, Tailscale flags and hardware/boot overrides. Optional pieces: `fleet.binaryCache` (eu-arm1 only), `k3s-cni.nix` (relinks CNI binaries on start), `smartd.nix` (bare metal: nuc7i3), `nix-builder.nix` (builder hosts). `profiles/hermes-agent.nix` was removed on purpose — don't recreate it.
 - **Secret gating is per file:** profiles check `builtins.pathExists` on `secrets/<host>/secrets.yaml` for Tailscale, k3s, binary cache and Wi-Fi. A missing file silently disables the service instead of failing eval — check for the file before concluding something is "not configured".
 - **Builders:** both Macs register `nuc7i3` (x86_64-linux) and `oracle-eu-arm1` (aarch64-linux). `remoteBuild = false` on micros, `oracle-in-arm1`, `rpi`; `true` on `oracle-eu-arm1`, `nuc7i3`. A builder host must keep `remoteBuild = true` (asserted; keep `builderHosts` in sync with `/etc/nix/machines`). Builders need `programs.ssh.knownHosts` entries on the Macs (the nix-daemon offloads as root). Each Mac's daemon uses `/etc/nix/fleet-builder-key`, copied from a dedicated `~/.ssh/nix-builder_ed25519` (not the interactive key — that lives in 1Password) and authorized only on builder hosts, only for `nix-daemon --stdio` (`profiles/nix-builder.nix`). air-darwin's key is not generated yet.
 - **Binary caches** (`lib/binary-caches.nix`): scopes `fleet`, `rpi`, `arm`; `flake.nix` `nixConfig` must stay a literal copy of `flakeNixConfig` (checked) — edit both together. `arm` is the tailnet-only nix-serve on `oracle-eu-arm1`; `oracle-in-arm1` is intentionally absent until it has a keypair (a placeholder breaks eval).
 - **One rollout path:** deploy-rs from a Mac. The GitHub Actions release/reconcile pipeline was removed 2026-12-08.
-- `nixos-anywhere` is destructive (disko reformat) — never for routine updates. For 1 GB micros run it from an x86_64 builder (`nuc7i3`) with 2 G swap on the target; see `anywhere/docs/ORACLE-IN-MICRO-NIXOS.md`.
+- `nixos-anywhere` is destructive (disko reformat) — never for routine updates. For 1 GB micros run it from an x86_64 host (`nuc7i3`, or an existing micro with `--store-paths`) with 2 G swap on the target and the target booted into Ubuntu's 6.8 kernel (kexec on the 7.0 kernel runs out of memory); see `anywhere/docs/ORACLE-IN-MICRO-NIXOS.md`.
 
 ## Kubernetes (k3s)
 

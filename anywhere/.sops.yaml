@@ -17,6 +17,8 @@ keys:
   - &oracle_in_micro1 age1rz5zfz4yuz70lpetclegmspwt5n3fzj3h8r4vnqcpx5lpksujcmqv29rtr
   - &oracle_in_micro2 age1gxdphwe35wywsgwe3wydphz4ycpexmhkhkfvlqla2dxuq3nd3fzq9qnd20
   - &nuc7i3 age1v8n2dsavs3ny99v8sxzftseup93f9j624y2hr6dtz52zcwq4ag9qj5tpg2
+  - &oracle_uk_micro1 age1za99tkeyqj7uum59ygmsdz4ncp6d4c5zvh02xnzyfql0awsmssuq4r4u9c
+  - &oracle_uk_micro2 age1uj79whq9vlzu56875wnxdpqfkhl8alvn4hhxlhsmvcupmtm8830slsrt2d
 
 creation_rules:
   - path_regex: secrets/oracle-eu-arm1/.*
@@ -70,6 +72,8 @@ creation_rules:
           - *oracle_in_micro1
           - *oracle_in_micro2
           - *nuc7i3
+          - *oracle_uk_micro1
+          - *oracle_uk_micro2
 
   - path_regex: secrets/tailscale/.*
     key_groups:
@@ -84,6 +88,8 @@ creation_rules:
           - *oracle_in_micro1
           - *oracle_in_micro2
           - *nuc7i3
+          - *oracle_uk_micro1
+          - *oracle_uk_micro2
 
   - path_regex: secrets/oracle-eu-micro1/.*
     key_groups:
@@ -105,6 +111,20 @@ creation_rules:
           - *pro_darwin
           - *mark
           - *rpi
+
+  - path_regex: secrets/oracle-uk-micro1/.*
+    key_groups:
+      - age:
+          - *pro_darwin
+          - *mark
+          - *oracle_uk_micro1
+
+  - path_regex: secrets/oracle-uk-micro2/.*
+    key_groups:
+      - age:
+          - *pro_darwin
+          - *mark
+          - *oracle_uk_micro2
 
   - path_regex: k8s/immich/immich-secret.yaml
     encrypted_regex: "^(data|stringData)$"

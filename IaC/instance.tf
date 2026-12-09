@@ -23,8 +23,9 @@ data "oci_core_images" "arm_ubuntu_2404" {
 
 
 resource "oci_core_instance" "arm_instance" {
-  # Try different availability domains if AD1 has no capacity
-  availability_domain = length(data.oci_identity_availability_domains.ads.availability_domains) > 1 ? data.oci_identity_availability_domains.ads.availability_domains[1].name : data.oci_identity_availability_domains.ads.availability_domains[0].name
+  # A1 capacity varies per AD; arm_availability_domain_index picks another one
+  # when a launch fails with "Out of host capacity".
+  availability_domain = data.oci_identity_availability_domains.ads.availability_domains[min(var.arm_availability_domain_index, length(data.oci_identity_availability_domains.ads.availability_domains) - 1)].name
   compartment_id      = local.compartment_id
   shape               = "VM.Standard.A1.Flex"
   shape_config {

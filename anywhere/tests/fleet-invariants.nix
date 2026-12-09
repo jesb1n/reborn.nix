@@ -109,15 +109,15 @@ let
     {
       assertion =
         fleetHosts == builtins.filter (host: host != "travelmate") configurationHosts;
-      message = "nixosConfigurations must contain the eight fleet hosts plus standalone travelmate";
+      message = "nixosConfigurations must contain the ten fleet hosts plus standalone travelmate";
     }
     {
       assertion = fleetHosts == deployHosts;
-      message = "deploy.nodes must contain exactly the eight fleet hosts";
+      message = "deploy.nodes must contain exactly the ten fleet hosts";
     }
     {
-      assertion = builtins.length fleetHosts == 8;
-      message = "fleet inventory must contain exactly eight hosts";
+      assertion = builtins.length fleetHosts == 10;
+      message = "fleet inventory must contain exactly ten hosts";
     }
     {
       assertion = rpiLockedNixpkgsRev == rpiUpstreamNixpkgsRev;

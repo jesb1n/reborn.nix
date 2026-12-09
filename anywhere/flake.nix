@@ -135,6 +135,26 @@
         ];
       };
 
+      nixosConfigurations.oracle-uk-micro1 = nixpkgs-unstable.lib.nixosSystem {
+        system = "x86_64-linux";
+
+        modules = [
+          disko.nixosModules.disko
+          sops-nix.nixosModules.sops
+          ./hosts/oracle-uk-micro1/configuration.nix
+        ];
+      };
+
+      nixosConfigurations.oracle-uk-micro2 = nixpkgs-unstable.lib.nixosSystem {
+        system = "x86_64-linux";
+
+        modules = [
+          disko.nixosModules.disko
+          sops-nix.nixosModules.sops
+          ./hosts/oracle-uk-micro2/configuration.nix
+        ];
+      };
+
       nixosConfigurations.oracle-in-arm1 = nixpkgs-unstable.lib.nixosSystem {
         system = "aarch64-linux";
 

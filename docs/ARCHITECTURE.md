@@ -47,12 +47,13 @@ This repository manages a hybrid personal infrastructure platform. OCI supplies 
 
 ## OCI Provisioning
 
-`IaC/` supports two encrypted environments:
+`IaC/` supports three encrypted environments, one per OCI tenancy, with non-overlapping VCN CIDRs:
 
-| Environment | Region intent | State key |
-| --- | --- | --- |
-| `beijns` | India | `beijns.tfstate` |
-| `beijnseu` | Europe | `beijnseu.tfstate` |
+| Environment | Region intent | VCN CIDR | State key |
+| --- | --- | --- | --- |
+| `beijns` | India (Mumbai) | `10.10.0.0/16` | `beijns.tfstate` |
+| `beijnseu` | Europe (Frankfurt) | `10.0.0.0/16` | `beijnseu.tfstate` |
+| `beijnsuk` | UK (London) | `10.20.0.0/16` | `beijnsuk.tfstate` |
 
 Each environment supplies its own project, region, compartment, CIDRs, SSH allowlist, and instance inputs through a SOPS-encrypted tfvars file. OpenTofu creates the OCI VCN, public subnet, internet gateway, route and security resources, ARM instance, micro instances, and outputs.
 

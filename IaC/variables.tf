@@ -137,6 +137,12 @@ variable "tailscale_port" {
   default     = 41641
 }
 
+variable "arm_availability_domain_index" {
+  description = "Index of the availability domain for the ARM instance (clamped to the last AD). Only matters at launch: availability_domain is ignored afterwards."
+  type        = number
+  default     = 1
+}
+
 variable "TAILSCALE_AUTH_KEY" {
   description = "Tailscale Auth Key to automatically join the Tailnet"
   type        = string
