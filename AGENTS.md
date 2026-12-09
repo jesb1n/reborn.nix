@@ -67,8 +67,8 @@ Deploy order: `oracle-eu-micro2` (x86 canary) → `oracle-eu-arm1` (arm canary) 
 just render <app>      # kubectl kustomize, offline
 just diff <app>        # kubectl diff against the live cluster (secrets excluded)
 just deploy <app>      # state-changing: sops-decrypt *secret.yaml into kubectl apply, then kubectl apply -k
-just deploy-all        # monitoring, then cloudflared
-just taint-tiny        # re-apply tiny=true:NoSchedule to the four micros
+just deploy-all        # monitoring, then cloudflared, then garage
+just taint-tiny        # re-apply tiny=true:NoSchedule to the six micros
 ```
 
 ### IaC (from repo root)
@@ -95,7 +95,8 @@ make -C IaC ENV=<beijns|beijnseu|beijnsuk> check-auth|init|plan|deploy   # deplo
 
 ## Kubernetes (k3s)
 
-- **Push-based, no GitOps** (decision 2026-12-08): nothing in the cluster watches Git. A change is live only after `just deploy <app>` from a Mac; drift is not reverted. Deployed apps: `monitoring` (k3s `HelmChart`, pinned to `oracle-in-arm1`), `cloudflared`, and `care` (a disposable CARE test instance for plugs, pinned to `oracle-eu-arm1`; its images are built on the Mac and imported with `just care-images`, so it is not in `deploy-all`; see `k8s/care/README.md`). Parked, not deployed: `vaultwarden` (waits for a storage design; data salvaged in `/Users/duck/s145-salvage/` on air-darwin) and `immich` (still uses Flux `HelmRelease` and s145 `hostPath` volumes — must be converted before use).
+- **Push-based, no GitOps** (decision 2026-12-08): nothing in the cluster watches Git. A change is live only after `just deploy <app>` from a Mac; drift is not reverted. Deployed apps: `monitoring` (k3s `HelmChart`, pinned to `oracle-in-arm1`), `cloudflared`, `garage` (only a Service + EndpointSlice and monitoring for the Garage that runs on the micros, see below), and `care` (a disposable CARE test instance for plugs, pinned to `oracle-eu-arm1`; its images are built on the Mac and imported with `just care-images`, so it is not in `deploy-all`; see `k8s/care/README.md`). Parked, not deployed: `vaultwarden` (to move onto Garage, `docs/GARAGE-PLAN.md`; data salvaged in `/Users/duck/s145-salvage/` on air-darwin) and `immich` (still uses Flux `HelmRelease` and s145 `hostPath` volumes — must be converted before use).
+- **Garage** (S3, `docs/GARAGE-PLAN.md`) runs as a NixOS service on the six micros (`profiles/garage.nix`), not in k8s: zones `eu`/`in`/`uk` (one per region), replication 3, 30 GB per node (~56 GiB usable), tailnet-only on 3900 (S3), 3901 (RPC), 3903 (admin/metrics). Pods use `http://garage.garage.svc:3900` (a selector-less Service whose EndpointSlice lists the micros' Tailscale IPs; update it if a micro's IP changes). The layout lives in Garage's metadata: change it with `sudo garage layout …` on any micro, never by reinstalling two micros of one zone at once. The micros' kubelet reserves 500Mi for it, leaving ~350 MiB allocatable.
 - Helm charts go through k3s's built-in helm-controller (`helm.cattle.io/v1` `HelmChart`, values inline in `valuesContent`); there is no Flux `HelmRelease`/`HelmRepository`. The controller installs chart CRDs only on first install.
 - Stateful apps use node-local `local-path` PVCs, so each pins `nodeSelector: kubernetes.io/hostname: <node>`; there is no shared or replicated storage.
 - Traefik is the only ingress (Cloudflare DNS-01 ACME, no cert-manager), pinned to `oracle-in-arm1` (its `acme.json` is on a local-path PVC). Its HelmChartConfig and Cloudflare Secret come from NixOS on every server (`profiles/traefik.nix`, token in `secrets/k3s-servers/secrets.yaml`). Middleware is namespace-scoped: reference `security-headers` in the app's own namespace.

@@ -1,0 +1,28 @@
+# Garage's /metrics on the admin port needs the metrics token
+# (garage-metrics-secret.yaml, applied by `just deploy garage`).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: garage
+  namespace: garage
+  labels:
+    app: garage
+spec:
+  # The Service's endpoints exist only as a hand-written EndpointSlice (there
+  # is no Endpoints object), so discover through EndpointSlices.
+  serviceDiscoveryRole: EndpointSlice
+  selector:
+    matchLabels:
+      app: garage
+  endpoints:
+    - port: admin
+      path: /metrics
+      interval: 60s
+      authorization:
+        type: Bearer
+        credentials:
+          name: garage-metrics
+          key: token
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_endpointslice_endpoint_node_name]
+          targetLabel: node

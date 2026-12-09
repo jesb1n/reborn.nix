@@ -1,0 +1,55 @@
+# Garage itself runs on the six micros as a NixOS service (profiles/garage.nix),
+# not in k8s. This Service has no selector; the EndpointSlice below lists the
+# micros' Tailscale IPs, which pods reach through their node. Any Garage node
+# answers any request.
+apiVersion: v1
+kind: Service
+metadata:
+  name: garage
+  namespace: garage
+  labels:
+    app: garage
+spec:
+  ports:
+    - name: s3
+      port: 3900
+      targetPort: 3900
+    - name: admin
+      port: 3903
+      targetPort: 3903
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: garage-micros
+  namespace: garage
+  labels:
+    kubernetes.io/service-name: garage
+    endpointslice.kubernetes.io/managed-by: just-deploy
+addressType: IPv4
+ports:
+  - name: s3
+    port: 3900
+    protocol: TCP
+  - name: admin
+    port: 3903
+    protocol: TCP
+endpoints:
+  - addresses: ["100.96.237.114"]
+    nodeName: oracle-eu-micro1
+    zone: eu
+  - addresses: ["100.67.95.26"]
+    nodeName: oracle-eu-micro2
+    zone: eu
+  - addresses: ["100.79.237.15"]
+    nodeName: oracle-in-micro1
+    zone: in
+  - addresses: ["100.91.37.26"]
+    nodeName: oracle-in-micro2
+    zone: in
+  - addresses: ["100.116.44.65"]
+    nodeName: oracle-uk-micro1
+    zone: uk
+  - addresses: ["100.66.45.77"]
+    nodeName: oracle-uk-micro2
+    zone: uk

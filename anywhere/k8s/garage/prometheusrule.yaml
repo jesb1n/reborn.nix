@@ -1,0 +1,30 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: garage
+  namespace: garage
+spec:
+  groups:
+    - name: garage
+      rules:
+        - alert: GarageNodeDown
+          expr: up{namespace="garage", service="garage"} == 0
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Garage on {{ $labels.node }} is not answering"
+        - alert: GarageClusterUnhealthy
+          expr: min(cluster_healthy{namespace="garage"}) == 0
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Garage reports the cluster as unhealthy (a storage node is down)"
+        - alert: GarageResyncBacklog
+          expr: max(block_resync_queue_length{namespace="garage"}) > 100
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "Garage resync queue has stayed above 100 for an hour"

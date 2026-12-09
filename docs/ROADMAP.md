@@ -18,7 +18,9 @@ Cluster: `oracle-in-arm1` (clusterInit), `oracle-eu-arm1`, `rpi` as embedded-etc
 - [ ] air-darwin: generate `~/.ssh/nix-builder_ed25519`, add its `.pub` to `profiles/nix-builder.nix`, deploy the builders, `darwin-rebuild switch` on air-darwin
 - [ ] pro-darwin: grant the terminal App Management permission and re-run `darwin-rebuild switch` (home-manager part aborted 2026-12-08)
 - [ ] nuc7i3 back online: clear its old k3s state, deploy it as agent + x86_64 builder
-- [ ] Storage design for stateful apps (no node has a large disk now), then Vaultwarden (restore from `/Users/duck/s145-salvage/` on air-darwin) and possibly Immich (convert its HelmRelease to a `HelmChart`, drop the s145 `hostPath` PVs)
+- [x] Storage design for stateful apps: Garage on the six micros, three zones, ~56 GiB usable (`docs/GARAGE-PLAN.md`, 2026-12-09)
+- [ ] Garage consumers: k3s etcd snapshots to S3, then restic for Grafana's PVC, then Vaultwarden with Litestream (restore from `/Users/duck/s145-salvage/` on air-darwin)
+- [ ] Immich: still needs a filesystem for its library (Garage only for its backups); convert its HelmRelease to a `HelmChart`, drop the s145 `hostPath` PVs
 - [ ] Check the home router's DHCP DNS does not still point at the Pi's LAN address
 - [ ] Watch etcd for a week (leader changes, lease losses, slow fdatasync — rpi's SD card most of all); on 2026-12-08 k3s on oracle-in-arm1 lost its lease once under load (journal). If it recurs, consider the Frankfurt member's latency or moving the third server closer
 - [x] Point `g1.beijns.eu.org` (Grafana, tailnet-only) at a server's Tailscale IP (via `v1` → `oracle-in-arm1`, 2026-12-08); optionally give it its own A record

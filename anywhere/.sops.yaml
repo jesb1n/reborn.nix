@@ -105,6 +105,19 @@ creation_rules:
           - *mark
           - *oracle_eu_micro2
 
+  # Garage on the six micros (profiles/garage.nix).
+  - path_regex: secrets/garage/.*
+    key_groups:
+      - age:
+          - *pro_darwin
+          - *mark
+          - *oracle_eu_micro1
+          - *oracle_eu_micro2
+          - *oracle_in_micro1
+          - *oracle_in_micro2
+          - *oracle_uk_micro1
+          - *oracle_uk_micro2
+
   - path_regex: secrets/rpi/.*
     key_groups:
       - age:
@@ -148,6 +161,13 @@ creation_rules:
           - *mark
 
   - path_regex: k8s/care/care-secret.yaml
+    encrypted_regex: "^(data|stringData)$"
+    key_groups:
+      - age:
+          - *pro_darwin
+          - *mark
+
+  - path_regex: k8s/garage/garage-metrics-secret.yaml
     encrypted_regex: "^(data|stringData)$"
     key_groups:
       - age:

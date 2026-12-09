@@ -95,6 +95,11 @@ spec:
             datasource:
               - name: DS_PROMETHEUS
                 value: Prometheus
+          garage:
+            # Official Garage dashboard, pinned to the running version
+            # (pkgs.garage_2 in profiles/garage.nix); it selects its data
+            # source through a ${datasource} variable, so no mapping needed.
+            url: https://git.deuxfleurs.fr/Deuxfleurs/garage/raw/tag/v2.5.0/script/telemetry/grafana-garage-dashboard-prometheus.json
           immich:
             # Community Immich overview (Immich has no official dashboard)
             gnetId: 22555

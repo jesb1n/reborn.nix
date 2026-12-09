@@ -115,3 +115,13 @@ Append-only. One `## YYYY-MM-DD: title` per decision with context, options, choi
 **Decision.** (a): `ENV=beijnsuk`, state `beijnsuk.tfstate` in the same R2 bucket, same shapes (A1 2/12 + two micros). VCN CIDRs are kept non-overlapping (`10.10/16` Mumbai, `10.0/16` Frankfurt, `10.20/16` London; not `10.42/10.43`, the k3s pod/service ranges) so the VCNs could be peered later. The ARM instance's AD became a variable because A1 capacity is per AD. The London micros join the existing cluster as `tiny` agents, like the other micros.
 
 **Consequences.** Every IaC change now needs a plan and apply per three envs. New 1 GB micros on Ubuntu's 7.0 kernel need a one-off boot into 6.8 before `nixos-anywhere` (runbook).
+
+## 2026-12-09: Storage for stateful apps: Garage on the micros, outside k8s
+
+**Context.** No node has a large disk; Vaultwarden and Immich are parked on "a storage design", and the only k3s etcd snapshots live on the servers themselves. The six 1 GB micros have ~40 GB free each, two per region.
+
+**Options.** (a) Garage as a NixOS service on the micros. (b) Garage as a k8s StatefulSet on the micros (its Helm chart is only published inside its git repo). (c) Longhorn or Rook/Ceph (far beyond 1 GB nodes). (d) Keep node-local volumes only.
+
+**Decision.** (a), with the recommendations in `docs/GARAGE-PLAN.md`: one zone per region, replication 3, 30 GB per node, tailnet-only, no public S3 endpoint and no off-site copy to R2 (user's call). Running outside k8s keeps storage up through cluster trouble and lets it hold the etcd snapshots without a circular dependency.
+
+**Consequences.** ~56 GiB usable that survives a node or a whole region. Writes from Frankfurt/London are fast (~20 ms quorum); Mumbai clients pay 160–230 ms. Garage has no object versioning and there is no off-site copy, so history must come from the clients (restic, Litestream, k3s snapshot retention). Pods on the micros get ~150 MiB less. Immich still needs a filesystem and stays parked.

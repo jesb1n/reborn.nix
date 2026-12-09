@@ -11,6 +11,7 @@ in
     ../../profiles/server.nix
     ../../profiles/tailscale.nix
     ../../profiles/k3s-agent-tiny.nix
+    ../../profiles/garage.nix
     ./disko-config.nix
     ./sops.nix
   ];
