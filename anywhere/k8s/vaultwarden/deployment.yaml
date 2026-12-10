@@ -36,10 +36,9 @@ spec:
             - name: DOMAIN
               value: "https://v1.beijns.eu.org"
             # Tailnet-only (v1 resolves to oracle-in-arm1's Tailscale IP).
-            # Open while the instance is being tested; set to "false" before
-            # the real data is imported (README.md).
+            # Closed since the s145 data was imported (2026-12-09).
             - name: SIGNUPS_ALLOWED
-              value: "true"
+              value: "false"
             - name: TZ
               value: "Asia/Kolkata"
             - name: ADMIN_TOKEN

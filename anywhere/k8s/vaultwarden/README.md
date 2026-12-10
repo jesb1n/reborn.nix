@@ -18,9 +18,8 @@ just deploy vaultwarden          # from anywhere/
 kubectl -n vaultwarden rollout status deploy/vaultwarden
 ```
 
-Signups are open (`SIGNUPS_ALLOWED: "true"` in `deployment.yaml`) only while
-this instance is being tested; set it to `"false"` before the real data is
-imported.
+Signups are closed (`SIGNUPS_ALLOWED: "false"`); the s145 data was imported on
+2026-12-09 (journal).
 
 ## Backups
 
@@ -66,12 +65,22 @@ kubectl -n vaultwarden scale deploy/vaultwarden --replicas=0
 kubectl -n vaultwarden scale deploy/vaultwarden --replicas=1
 ```
 
-## Importing the old data
+## Importing data from another copy
 
-The s145 data is in `/Users/duck/s145-salvage/` on air-darwin. Once this
-instance and its backups are verified: scale to 0, copy `db.sqlite3`,
-`rsa_key*`, `attachments/`, `sends/` and `config.json` into the volume, set
-`SIGNUPS_ALLOWED` to `"false"`, deploy, then trigger a backup and a verify run.
+Done for the s145 data on 2026-12-09 (journal); the same steps apply to any
+copy of a data directory:
+
+1. **Never copy `db.sqlite3` alone.** Recent changes may still sit in
+   `db.sqlite3-wal`. On a copy of all three files (`db.sqlite3`, `-wal`,
+   `-shm`), fold the WAL in: `sqlite3 db.sqlite3 'PRAGMA wal_checkpoint(TRUNCATE);'`
+   then `sqlite3 db.sqlite3 'PRAGMA journal_mode=DELETE;'`. Check the merged
+   file alone still shows the same `count(*)` and `max(updated_at)` from
+   `ciphers` as the original read with its WAL.
+2. Scale to 0, move the volume's current files aside, install the merged
+   `db.sqlite3`, `rsa_key*`, `attachments/`, `sends/` and `config.json` owned
+   by 1000:1000.
+3. Deploy, then trigger a backup and a verify run; compare its `users` and
+   `ciphers` counts with the source.
 
 ## Optional admin token
 
